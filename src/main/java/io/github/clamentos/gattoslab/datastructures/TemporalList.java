@@ -1,27 +1,24 @@
 package io.github.clamentos.gattoslab.datastructures;
 
 ///
+import io.github.clamentos.gattoslab.datastructures.interfaces.Entity;
+
+///..
 import java.util.AbstractList;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 ///
-public final class SortedList<T> extends AbstractList<T> {
+public final class TemporalList<T extends Entity> extends AbstractList<T> {
 
     ///
     private final List<T> elements;
-    private final Comparator<T> comparator;
-
-    ///..
     private T maximum;
 
     ///
-    public SortedList(final Comparator<T> comparator) {
+    public TemporalList() {
 
         this.elements = new ArrayList<>();
-        this.comparator = comparator;
-
         this.maximum = null;
     }
 
@@ -43,7 +40,7 @@ public final class SortedList<T> extends AbstractList<T> {
     @Override
     public boolean add(final T element) {
 
-        if(this.maximum == null || this.comparator.compare(element, this.maximum) >= 0) {
+        if(this.maximum == null || (element.getTimestamp() - this.maximum.getTimestamp()) >= 0) {
 
             this.elements.add(element);
             this.maximum = element;
@@ -55,7 +52,7 @@ public final class SortedList<T> extends AbstractList<T> {
 
             for(int i = limit; i >= 0; i--) {
 
-                if(this.comparator.compare(element, this.get(i)) >= 0) {
+                if((element.getTimestamp() - this.get(i).getTimestamp()) >= 0) {
 
                     this.elements.add(i + 1, element);
                     break;

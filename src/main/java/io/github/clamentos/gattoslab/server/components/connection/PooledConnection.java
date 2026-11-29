@@ -1,6 +1,8 @@
 package io.github.clamentos.gattoslab.server.components.connection;
 
 ///
+import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
+import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
 import io.github.clamentos.gattoslab.server.components.SocketReader;
 
@@ -16,7 +18,7 @@ import lombok.Getter;
 @Getter
 
 ///
-public final class ProxyConnection extends Connection {
+public final class PooledConnection extends Connection {
 
     ///
     private final int index;
@@ -25,23 +27,22 @@ public final class ProxyConnection extends Connection {
     private final AtomicBoolean isBusy;
 
     ///
-    public ProxyConnection(
+    public PooledConnection(final Pair<String, Integer> destination, final int index, final int age) throws IOException {
 
-        final int index,
-        final Socket socket,
-        final int inputBufferSize,
-        final int outputBufferSize,
-        final long maxTransfer,
-        final int keepAliveDuration
+        final Socket socket = new Socket(destination.getA(), destination.getB());
 
-    ) throws IOException {
-
-        super(socket, null, keepAliveDuration);
-
+        super(socket, null, age);
         this.index = index;
-        this.reader = new SocketReader(socket.getInputStream(), inputBufferSize, maxTransfer);
-        this.writer = new StreamWriter(socket.getOutputStream(), outputBufferSize);
-        this.isBusy = new AtomicBoolean();
+
+        this.reader = new SocketReader(
+
+            socket.getInputStream(),
+            ApplicationProperties.HTTP_PROXY_INPUT_BUFFER_SIZE,
+            ApplicationProperties.MAX_HTTP_PROXY_RESPONSE_SIZE
+        );
+
+        this.writer = new StreamWriter(socket.getOutputStream(), ApplicationProperties.HTTP_PROXY_OUTPUT_BUFFER_SIZE);
+        this.isBusy = new AtomicBoolean(true);
     }
 
     ///

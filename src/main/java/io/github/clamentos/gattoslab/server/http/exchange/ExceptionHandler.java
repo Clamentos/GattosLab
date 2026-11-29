@@ -58,7 +58,7 @@ public final class ExceptionHandler {
 
         try {
 
-            exchange.respond(status, Map.of(), MimeType.TEXT, exception.toString().getBytes(StandardCharsets.ISO_8859_1));
+            exchange.respond(status, Map.of(), MimeType.TXT, exception.toString().getBytes(StandardCharsets.ISO_8859_1));
         }
 
         catch(final IOException | RuntimeException exc) {

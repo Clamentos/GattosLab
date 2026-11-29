@@ -2,7 +2,9 @@ package io.github.clamentos.gattoslab.server.components;
 
 ///
 import io.github.clamentos.gattoslab.datastructures.MutableString;
-import io.github.clamentos.gattoslab.exceptions.RequestTooBigException;
+import io.github.clamentos.gattoslab.datastructures.StreamWriter;
+import io.github.clamentos.gattoslab.exceptions.ReadTooBigException;
+import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
 import java.io.IOException;
@@ -18,7 +20,6 @@ public final class SocketReader {
 
     ///..
     private final long maximumTransferSize;
-    private final String transferTooBigMessage;
 
     ///..
     private long maxAllowedBytes;
@@ -32,7 +33,6 @@ public final class SocketReader {
         this.inputStream = inputStream;
 
         this.maximumTransferSize = maximumTransferSize;
-        this.transferTooBigMessage = "Transfer too big, maximum is " + maximumTransferSize + " bytes";
 
         this.maxAllowedBytes = maximumTransferSize;
         this.usableBytes = 0;
@@ -71,24 +71,58 @@ public final class SocketReader {
     }
 
     ///..
-    public void transferTo(final OutputStream outputStream, final long amount) throws IOException {
+    public void transferTo(final OutputStream outputStream, final int amount) throws IOException {
 
-        long remaining = amount - this.usableBytes;
-        outputStream.write(this.buffer, this.position, this.usableBytes);
+        if(amount > 0) {
 
-        this.position = this.buffer.length;
-        this.usableBytes = 0;
+            int remaining = amount;
 
-        while(remaining > 0 && this.fill()) {
+            while(remaining > 0) {
 
-            outputStream.write(this.buffer, this.position, this.usableBytes);
-            remaining -= this.usableBytes;
-
-            this.position = this.buffer.length;
-            this.usableBytes = 0;
+                if(this.usableBytes == 0) this.fill();
+                remaining -= this.dump(outputStream, remaining);
+            }
         }
 
         outputStream.flush();
+    }
+
+    ///..
+    public void transferToChunked(final StreamWriter writer) throws IOException {
+
+        while(true) {
+
+            final CharSequence chunkSizeLine = this.readLine();
+
+            writer.write(chunkSizeLine);
+            writer.write(GenericUtils.NEW_LINE_BYTES);
+
+            if(chunkSizeLine == null) throw new IOException("Unexpected EOF");
+
+            final long chunkSize = Long.parseLong(chunkSizeLine.toString());
+            if(chunkSize > Integer.MAX_VALUE) throw new IOException("Chunk too big");
+
+            if(chunkSize == 0) {
+
+                this.readLine();
+                writer.write(GenericUtils.NEW_LINE_BYTES);
+
+                break;
+            }
+
+            final int chunkSizeInt = (int)chunkSize;
+            int remaining = chunkSizeInt - this.dump(writer, chunkSizeInt);
+
+            while(remaining > 0) {
+
+                if(this.usableBytes == 0) this.fill();
+                remaining -= this.dump(writer, remaining);
+            }
+
+            writer.write(GenericUtils.NEW_LINE_BYTES);
+        }
+
+        writer.flush();
     }
 
     ///..
@@ -100,7 +134,7 @@ public final class SocketReader {
     ///.
     private boolean fill() throws IOException {
 
-        if(this.maxAllowedBytes <= 0) throw new RequestTooBigException(this.transferTooBigMessage);
+        if(this.maxAllowedBytes <= 0) throw new ReadTooBigException("Transfer too big, maximum is " + this.maximumTransferSize + " bytes");
 
         final int bytesRead = this.inputStream.read(this.buffer, 0, this.buffer.length);
         if(bytesRead == -1) return false;
@@ -110,6 +144,18 @@ public final class SocketReader {
         this.usableBytes += bytesRead;
 
         return true;
+    }
+
+    ///..
+    private int dump(final OutputStream outputStream, final int limit) throws IOException {
+
+        final int length = Math.min(this.usableBytes, limit);
+        outputStream.write(this.buffer, this.position, length);
+
+        this.position = 0;
+        this.usableBytes -= length;
+
+        return length;
     }
 
     ///

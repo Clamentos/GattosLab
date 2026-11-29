@@ -31,7 +31,8 @@ public enum HttpStatus {
     HTTP_VERSION_NOT_SUPPORTED(505, "HTTP/1.1 505 HTTP Version Not Supported\r\n".getBytes(StandardCharsets.ISO_8859_1)),
 
     ///..
-    TRUNCATED(599, null);
+    TRUNCATED(599, null),
+    UNMAPPED(999, null);
 
     ///
     private final int code;
@@ -57,14 +58,24 @@ public enum HttpStatus {
             case 505: return HttpStatus.HTTP_VERSION_NOT_SUPPORTED;
             case 599: return HttpStatus.TRUNCATED;
 
-            default: return null;
+            default: return HttpStatus.UNMAPPED;
         }
+    }
+
+    ///..
+    public static HttpStatus extractFromResponseLine(final CharSequence responseLine) {
+
+        int codeNumber = (responseLine.charAt(9) - '0') * 100;
+        codeNumber += (responseLine.charAt(10) - '0') * 10;
+        codeNumber += (responseLine.charAt(11) - '0');
+
+        return HttpStatus.decode(codeNumber);
     }
 
     ///
     public boolean isSuccessfull() {
 
-        return (this.code >= 200 && this.code <= 299) || this.code == 303;
+        return (this.code >= 200 && this.code <= 299) || this.code == 303 || this.code == 999;
     }
 
     ///

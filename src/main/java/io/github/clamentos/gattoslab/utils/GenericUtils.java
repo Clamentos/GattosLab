@@ -4,22 +4,25 @@ package io.github.clamentos.gattoslab.utils;
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
+import io.github.clamentos.gattoslab.exceptions.MalformedExchangeException;
 import io.github.clamentos.gattoslab.server.http.exchange.components.HttpExchange;
 import io.github.clamentos.gattoslab.server.http.exchange.components.HttpHeader;
+import io.github.clamentos.gattoslab.server.http.exchange.components.HttpStatus;
 
 ///..
 import java.io.IOException;
 import java.lang.Thread.Builder.OfVirtual;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
-import java.util.Objects;
-import java.util.stream.Collectors;
 
 ///..
 import lombok.AccessLevel;
@@ -33,6 +36,7 @@ public final class GenericUtils {
 
     ///
     public static final byte[] NEW_LINE_BYTES = "\r\n".getBytes(StandardCharsets.ISO_8859_1);
+    public static final byte[] NULL_STRING_BYTES = "null".getBytes(StandardCharsets.ISO_8859_1);
 
     ///..
     public static final ZoneId DEFAULT_ZONE_ID = ZoneId.systemDefault();
@@ -41,11 +45,22 @@ public final class GenericUtils {
     ///..
     public static final byte[][] IPV4_LOOKUP_TABLE = new byte[256][];
     public static final byte[][] IPV6_LOOKUP_TABLE = new byte[65536][];
-    public static final byte[][] CHUNKED_LOOKUP_TABLE = new byte[65536][];
+    public static final byte[] HTTP_END_CHUNK = "0\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1);
 
     ///..
     public static final long MIN_ISO_DATE_TIMESTAMP = -62_167_222_196_000L;
     public static final long MAX_ISO_DATE_TIMESTAMP = 253_402_297_199_999L;
+    public static final int CPU_CACHE_LINE_SIZE_BYTES;
+    public static final int CPU_THREAD_COUNT;
+
+    ///..
+    public static final byte[] RESPONSE_FOR_MALFORMED = (
+
+        new String(HttpStatus.BAD_REQUEST.getResponseValue()) +
+        GenericUtils.headersToString(ApplicationProperties.CLOSE_CONNECTION_HEADER) +
+        "\r\n"
+
+    ).getBytes(StandardCharsets.ISO_8859_1);
 
     ///..
     private static final String[] DATA_SIZE_UNITS = {"KiB", "MiB"};
@@ -63,10 +78,21 @@ public final class GenericUtils {
             IPV6_LOOKUP_TABLE[i] = Integer.toHexString(i).getBytes(StandardCharsets.ISO_8859_1);
         }
 
-        for(int i = 0; i < CHUNKED_LOOKUP_TABLE.length; i++) {
+        int cpuCacheLineSizeBytes;
 
-            CHUNKED_LOOKUP_TABLE[i] = (Integer.toHexString(i) + "\r\n").getBytes(StandardCharsets.ISO_8859_1);
+        try {
+
+            final String size = Files.readString(Path.of("/sys/devices/system/cpu/cpu0/cache/index0/coherency_line_size"));
+            cpuCacheLineSizeBytes = Integer.parseInt(size.trim());
         }
+
+        catch(final IOException _) {
+
+            cpuCacheLineSizeBytes = 64;
+        }
+
+        CPU_CACHE_LINE_SIZE_BYTES = cpuCacheLineSizeBytes;
+        CPU_THREAD_COUNT = Runtime.getRuntime().availableProcessors();
     }
 
     ///
@@ -80,6 +106,39 @@ public final class GenericUtils {
             ApplicationProperties.FINGERPRINT_SEPARATOR +
             normalizedForObservability(exchange.getRequestHeaders().get(HttpHeader.USER_AGENT))
         ;
+    }
+
+    ///..
+    public static void stream(final InetAddress address, final StreamWriter writer) throws IOException {
+
+        if(address != null) {
+
+            final byte[] bytes = address.getAddress();
+
+            if(address instanceof Inet4Address) {
+
+                writer.write(IPV4_LOOKUP_TABLE[bytes[0] & 0x00_00_00_FF]); writer.write('.');
+                writer.write(IPV4_LOOKUP_TABLE[bytes[1] & 0x00_00_00_FF]); writer.write('.');
+                writer.write(IPV4_LOOKUP_TABLE[bytes[2] & 0x00_00_00_FF]); writer.write('.');
+                writer.write(IPV4_LOOKUP_TABLE[bytes[3] & 0x00_00_00_FF]);
+            }
+
+            else {
+
+                for(int i = 0; i < bytes.length; i += 2) {
+
+                    final int segment = ((bytes[i] & 0x00_00_00_FF) << 8) * (bytes[i + 1] & 0x00_00_00_FF);
+
+                    writer.write(IPV6_LOOKUP_TABLE[segment]);
+                    if(i + 2 < bytes.length) writer.write(':');
+                }
+            }
+        }
+
+        else {
+
+            writer.write(NULL_STRING_BYTES);
+        }
     }
 
     ///..
@@ -147,14 +206,18 @@ public final class GenericUtils {
 
             final char currentChar = input.charAt(i);
 
-            if(currentChar == '\n' || currentChar == ApplicationProperties.FIELD_SEPARATOR) {
+            switch(currentChar) {
 
-                mutableString.append(ApplicationProperties.ILLEGAL_CHAR_REPLACEMENT);
-            }
+                case '\n': mutableString.append(ApplicationProperties.NEW_LINE_REPLACEMENT); break;
+                case '\r': mutableString.append(ApplicationProperties.CARRIAGE_RETURN_REPLACEMENT); break;
 
-            else {
+                case '\u0001', '\u0002', ApplicationProperties.FIELD_SEPARATOR:
 
-                mutableString.append(currentChar);
+                    mutableString.append(ApplicationProperties.ILLEGAL_CHAR_REPLACEMENT);
+                
+                break;
+
+                default: mutableString.append(currentChar);
             }
         }
 
@@ -199,12 +262,6 @@ public final class GenericUtils {
     }
 
     ///..
-    public static String concatenateAsCsv(final Collection<?> values) {
-
-        return values.stream().map(Objects::toString).collect(Collectors.joining(", "));
-    }
-
-    ///..
     public static String headersToString(final Map<HttpHeader, String> headers) {
 
         final MutableString mutableString = new MutableString(128);
@@ -217,6 +274,51 @@ public final class GenericUtils {
         }
 
         return mutableString.toString();
+    }
+
+    ///..
+    public static String[] splitHeader(final CharSequence rawHeader) throws IOException {
+
+        final String[] header = new String[]{null, ""};
+        final int length = rawHeader.length();
+        final MutableString mutableString = new MutableString(length);
+
+        boolean separatorFound = false;
+        int i = 0;
+
+        while(i < length && !separatorFound) {
+
+            final char currentChar = rawHeader.charAt(i);
+
+            if(currentChar != ':') {
+
+                mutableString.append(currentChar);
+            }
+
+            else {
+
+                header[0] = mutableString.toLowerCaseString();
+                separatorFound = true;
+            }
+
+            i++;
+        }
+
+        if(!separatorFound) throw new MalformedExchangeException("Bad header line", RESPONSE_FOR_MALFORMED);
+        if(i == length) return header;
+
+        mutableString.clear();
+
+        final char current = rawHeader.charAt(i);
+        if(current == ' ' || current == '\t') i++;
+
+        while(i < length) {
+
+            mutableString.append(rawHeader.charAt(i++));
+        }
+
+        header[1] = mutableString.toString();
+        return header;
     }
 
     ///..

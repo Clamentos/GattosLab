@@ -10,13 +10,13 @@ import lombok.Getter;
 @Getter
 
 ///
-public final class MalformedRequestException extends IOException {
+public final class MalformedExchangeException extends IOException {
 
     ///
     private final byte[] response;
 
     ///
-    public MalformedRequestException(final String message, final byte[] response) {
+    public MalformedExchangeException(final String message, final byte[] response) {
 
         super(message);
         this.response = response;

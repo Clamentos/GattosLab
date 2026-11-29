@@ -4,7 +4,6 @@ package io.github.clamentos.gattoslab.server.http.exchange;
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.configuration.components.HttpProxy;
 import io.github.clamentos.gattoslab.datastructures.Pair;
-import io.github.clamentos.gattoslab.datastructures.addresses.IpAddress;
 import io.github.clamentos.gattoslab.observability.ObservabilityService;
 import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
 import io.github.clamentos.gattoslab.scheduling.BatchScheduler;
@@ -21,10 +20,13 @@ import io.github.clamentos.gattoslab.server.http.exchange.components.resources.R
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 ///
@@ -46,11 +48,10 @@ public final class Filter extends Responder {
 
     ///..
     private final String[] illegalPathContains;
-    private final Map<IpAddress, RateLimitEntry> rateLimitTracker;
+    private final Map<InetAddress, RateLimitEntry> rateLimitTracker;
 
     ///..
-    private final Map<HttpHeader, String> siteCorsHeaders;
-    private final Map<HttpHeader, String> dashboardCorsHeaders;
+    private final Map<String, Map<HttpHeader, String>> corsHeaders;
 
     ///..
     private final int rateLimitAmount;
@@ -77,23 +78,10 @@ public final class Filter extends Responder {
         this.illegalPathContains = applicationProperties.getIllegalPathContains().stream().toArray(String[]::new);
         this.rateLimitTracker = new ConcurrentHashMap<>();
 
-        this.siteCorsHeaders = new EnumMap<>(HttpHeader.class);
-        this.siteCorsHeaders.putAll(ApplicationProperties.CORS_HEADERS);
+        this.corsHeaders = new HashMap<>();
 
-        this.siteCorsHeaders.put(
-
-            HttpHeader.ACCESS_CONTROL_ALLOW_ORIGIN,
-            GenericUtils.concatenateAsCsv(applicationProperties.getSiteAllowedOrigins())
-        );
-
-        this.dashboardCorsHeaders = new EnumMap<>(HttpHeader.class);
-        this.dashboardCorsHeaders.putAll(ApplicationProperties.CORS_HEADERS);
-
-        this.dashboardCorsHeaders.put(
-
-            HttpHeader.ACCESS_CONTROL_ALLOW_ORIGIN,
-            GenericUtils.concatenateAsCsv(applicationProperties.getDashboardAllowedOrigins())
-        );
+        this.populateCorsHeaders(applicationProperties.getSiteAllowedOrigins());
+        this.populateCorsHeaders(applicationProperties.getDashboardAllowedOrigins());
 
         this.rateLimitAmount = applicationProperties.getRateLimitAmount();
 
@@ -108,8 +96,6 @@ public final class Filter extends Responder {
     ///
     public boolean filter(final HttpExchange exchange, final boolean isDashboard) {
 
-        super.observabilityService.requestStarted();
-
         if(!this.doRateLimitFilter(exchange)) return false;
         final String uri = exchange.getUri();
 
@@ -122,8 +108,7 @@ public final class Filter extends Responder {
             }
         }
 
-        if(isDashboard) return this.authForDashboard(exchange);
-        return this.authForPublic(exchange);
+        return isDashboard ? this.authForDashboard(exchange) : this.authForPublic(exchange);
     }
 
     ///.
@@ -145,7 +130,7 @@ public final class Filter extends Responder {
                 exchange,
                 HttpStatus.TOO_MANY_REQUESTS,
                 ApplicationProperties.RETRY_AFTER_HEADERS,
-                MimeType.TEXT,
+                MimeType.TXT,
                 RATE_LIMITED_MESSAGE_BYTES
             );
 
@@ -163,7 +148,7 @@ public final class Filter extends Responder {
 
         exchange.setDomain(domain);
 
-        if(!this.checkFound(exchange, resource, true)) return false;
+        if(!this.checkFound(exchange, resource)) return false;
         if(resource.getAuthorizationAction() != AuthorizationAction.ALLOW) return this.doAuth(exchange);
 
         return true;
@@ -180,7 +165,7 @@ public final class Filter extends Responder {
             this.squashingLogger.warning(GenericUtils.composeMessageForSquash(ILLEGAL_HOST_MESSAGE, exchange));
 
             exchange.flagForClose();
-            super.respond(exchange, HttpStatus.BAD_REQUEST, MimeType.TEXT, ILLEGAL_HOST_MESSAGE_BYTES);
+            super.respond(exchange, HttpStatus.BAD_REQUEST, MimeType.TXT, ILLEGAL_HOST_MESSAGE_BYTES);
 
             return false;
         }
@@ -201,7 +186,7 @@ public final class Filter extends Responder {
             return true;
         }
 
-        return this.checkFound(exchange, this.resourceMappings.getSite(domain, uri), false);
+        return this.checkFound(exchange, this.resourceMappings.getSite(domain, uri));
     }
 
     ///..
@@ -219,17 +204,20 @@ public final class Filter extends Responder {
     }
 
     ///..
-    private boolean checkFound(final HttpExchange exchange, final Resource resource, final boolean isDashboard) {
+    private boolean checkFound(final HttpExchange exchange, final Resource resource) {
 
         if(resource == null) {
 
-            super.respond(exchange, HttpStatus.NOT_FOUND, MimeType.TEXT, NOT_FOUND_MESSAGE_BYTES);
+            super.respond(exchange, HttpStatus.NOT_FOUND, MimeType.TXT, NOT_FOUND_MESSAGE_BYTES);
             return false;
         }
 
         if(exchange.getMethod() == HttpMethod.OPTIONS) {
 
-            super.respond(exchange, HttpStatus.NO_CONTENT, isDashboard ? this.dashboardCorsHeaders : this.siteCorsHeaders);
+            final String origin = exchange.getRequestHeaders().get(HttpHeader.ORIGIN);
+            final Map<HttpHeader, String> headers = this.corsHeaders.get(origin);
+
+            super.respond(exchange, HttpStatus.NO_CONTENT, headers != null ? headers : Map.of());
             return false;
         }
 
@@ -238,9 +226,23 @@ public final class Filter extends Responder {
     }
 
     ///..
-    private void replenishTask() {
+    private void populateCorsHeaders(final Set<String> origins) {
 
-        for(final Entry<IpAddress, RateLimitEntry> entry : this.rateLimitTracker.entrySet()) {
+        for(final String origin : origins) {
+
+            final Map<HttpHeader, String> headers = new EnumMap<>(HttpHeader.class);
+
+            headers.putAll(ApplicationProperties.CORS_HEADERS);
+            headers.put(HttpHeader.ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+
+            this.corsHeaders.put(origin, headers);
+        }
+    }
+
+    ///..
+    private void replenishTask(final long now) {
+
+        for(final Entry<InetAddress, RateLimitEntry> entry : this.rateLimitTracker.entrySet()) {
 
             if(entry.getValue().replenish(this.rateLimitAmount)) this.rateLimitTracker.remove(entry.getKey());
         }

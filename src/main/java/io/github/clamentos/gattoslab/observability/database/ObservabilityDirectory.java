@@ -2,8 +2,8 @@ package io.github.clamentos.gattoslab.observability.database;
 
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
-import io.github.clamentos.gattoslab.datastructures.SortedList;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
+import io.github.clamentos.gattoslab.datastructures.TemporalList;
 import io.github.clamentos.gattoslab.datastructures.interfaces.Entity;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
@@ -54,15 +54,9 @@ public final class ObservabilityDirectory<T extends Entity> {
             this.extension = fileName.substring(index, fileName.length());
         }
 
-        else if(!fileName.isEmpty()) {
-
-            this.name = fileName;
-            this.extension = "";
-        }
-
         else {
 
-            this.name = "";
+            this.name = !fileName.isEmpty() ? fileName : "";
             this.extension = "";
         }
     }
@@ -80,11 +74,7 @@ public final class ObservabilityDirectory<T extends Entity> {
 
             entitiesByTheHour
 
-                .computeIfAbsent(
-
-                    (timestamp / 3_600_000) * 3_600_000,
-                    _ -> doSort ? new SortedList<>((a, b) -> (int)(a.getTimestamp() - b.getTimestamp())) : new ArrayList<>()
-                )
+                .computeIfAbsent(timestamp - (timestamp % 3_600_000), _ -> doSort ? new TemporalList<>() : new ArrayList<>())
                 .add(entity)
             ;
         }

@@ -2,11 +2,10 @@ package io.github.clamentos.gattoslab.server.http;
 
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
-import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
-import io.github.clamentos.gattoslab.datastructures.addresses.IpAddress;
-import io.github.clamentos.gattoslab.exceptions.MalformedRequestException;
-import io.github.clamentos.gattoslab.exceptions.RequestTooBigException;
+import io.github.clamentos.gattoslab.exceptions.MalformedExchangeException;
+import io.github.clamentos.gattoslab.exceptions.ReadTooBigException;
+import io.github.clamentos.gattoslab.observability.ObservabilityService;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
 import io.github.clamentos.gattoslab.server.Server;
@@ -30,26 +29,18 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.EnumMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 
 ///..
 import javax.net.ServerSocketFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocket;
 
 ///
 public final class HttpServer extends Server {
 
     ///
-    private static final byte[] RESPONSE_FOR_MALFORMED = (
-
-        new String(HttpStatus.BAD_REQUEST.getResponseValue()) +
-        GenericUtils.headersToString(ApplicationProperties.CLOSE_CONNECTION_HEADER) +
-        "\r\n"
-
-    ).getBytes(StandardCharsets.ISO_8859_1);
-
     private static final byte[] RESPONSE_FOR_BAD_PROTOCOL = (
 
         new String(HttpStatus.HTTP_VERSION_NOT_SUPPORTED.getResponseValue()) +
@@ -71,6 +62,7 @@ public final class HttpServer extends Server {
     private final Acceptor[] dashboardAcceptors;
 
     ///..
+    private final ObservabilityService observabilityService;
     private final Filter filter;
     private final Handler handler;
 
@@ -85,6 +77,7 @@ public final class HttpServer extends Server {
         final ConnectionsTracker connectionsTracker,
         final ApplicationProperties applicationProperties,
         final SSLContext sslContext,
+        final ObservabilityService observabilityService,
         final Filter filter,
         final Handler handler
 
@@ -92,6 +85,7 @@ public final class HttpServer extends Server {
 
         super(new Logger(), squashingLogger, connectionsTracker);
 
+        this.observabilityService = observabilityService;
         this.filter = filter;
         this.handler = handler;
 
@@ -143,7 +137,7 @@ public final class HttpServer extends Server {
         final Connection connection = this.connectionsTracker.createConnection(client);
         if(connection == null) return;
 
-        final IpAddress remoteAddress = connection.getClientRemoteAddress();
+        final InetAddress remoteAddress = connection.getRemoteAddress();
         final int lingerAmount = (int)ApplicationProperties.SOCKET_LINGER_DURATION.toSeconds();
 
         StreamWriter writer = null;
@@ -158,15 +152,16 @@ public final class HttpServer extends Server {
             final SocketReader reader = new SocketReader(
 
                 client.getInputStream(),
-                ApplicationProperties.HTTP_SERVER_INPUT_BUFFERS_SIZE,
+                ApplicationProperties.HTTP_SERVER_INPUT_BUFFER_SIZE,
                 ApplicationProperties.MAX_HTTP_SERVER_REQUEST_SIZE
             );
 
-            writer = new StreamWriter(client.getOutputStream(), ApplicationProperties.HTTP_SERVER_OUTPUT_BUFFERS_SIZE);
+            writer = new StreamWriter(client.getOutputStream(), ApplicationProperties.HTTP_SERVER_OUTPUT_BUFFER_SIZE);
             CharSequence firstLine;
 
             while(connection.isValid() && (firstLine = reader.readLine()) != null) {
 
+                this.observabilityService.requestStarted();
                 final HttpExchange exchange = this.parseRequest(remoteAddress, reader, writer, firstLine);
 
                 if(connection.getAge() <= 1) exchange.flagForClose();
@@ -191,8 +186,8 @@ public final class HttpServer extends Server {
 
                 switch(exc) {
 
-                    case final MalformedRequestException mre -> this.respondError(writer, mre.getResponse());
-                    case final RequestTooBigException _ -> this.respondError(writer, RESPONSE_FOR_TOO_BIG);
+                    case final MalformedExchangeException mee -> this.respondError(writer, mee.getResponse());
+                    case final ReadTooBigException _ -> this.respondError(writer, RESPONSE_FOR_TOO_BIG);
 
                     default -> this.connectionsTracker.logException(exc);
                 }
@@ -205,7 +200,7 @@ public final class HttpServer extends Server {
     ///..
     private HttpExchange parseRequest(
 
-        final IpAddress rawRemoteIpAddress,
+        final InetAddress rawRemoteIpAddress,
         final SocketReader reader,
         final StreamWriter writer,
         final CharSequence firstLine
@@ -214,64 +209,24 @@ public final class HttpServer extends Server {
 
         final List<String> firstLineSplits = GenericUtils.fastSplit(firstLine, ' ');
 
-        if(firstLineSplits.size() != 3) throw new MalformedRequestException("Bad first line", RESPONSE_FOR_MALFORMED);
-        if(!"HTTP/1.1".equals(firstLineSplits.get(2))) throw new MalformedRequestException("Protocol not HTTP/1.1", RESPONSE_FOR_BAD_PROTOCOL);
+        if(firstLineSplits.size() != 3) throw new MalformedExchangeException("Bad first line", GenericUtils.RESPONSE_FOR_MALFORMED);
+        if(!"HTTP/1.1".equals(firstLineSplits.get(2))) throw new MalformedExchangeException("Protocol not HTTP/1.1", RESPONSE_FOR_BAD_PROTOCOL);
+
+        final String uri = firstLineSplits.get(1);
+        if(uri.isEmpty() || uri.charAt(0) != '/') throw new MalformedExchangeException("URI must start with /", GenericUtils.RESPONSE_FOR_MALFORMED);
 
         final Map<HttpHeader, String> headers = new EnumMap<>(HttpHeader.class);
         CharSequence line;
 
         while((line = reader.readLine()) != null && !line.isEmpty()) {
 
-            final String[] headerSplits = this.splitHeader(line);
+            final String[] headerSplits = GenericUtils.splitHeader(line);
             final HttpHeader header = HttpHeader.decode(headerSplits[0]);
 
             if(header != null) headers.put(header, headerSplits[1]);
         }
 
         return new HttpExchange(rawRemoteIpAddress, HttpMethod.decode(firstLineSplits.get(0)), firstLineSplits.get(1), headers, reader, writer);
-    }
-
-    ///..
-    private String[] splitHeader(final CharSequence rawHeader) throws IOException {
-
-        final String[] header = new String[]{null, ""};
-        final int length = rawHeader.length();
-        final MutableString mutableString = new MutableString(length);
-
-        boolean separatorFound = false;
-        int i = 0;
-
-        while(i < length && !separatorFound) {
-
-            final char currentChar = rawHeader.charAt(i);
-
-            if(currentChar != ':') {
-
-                mutableString.append(currentChar);
-            }
-
-            else {
-
-                header[0] = mutableString.toString().toLowerCase(Locale.US);
-                separatorFound = true;
-            }
-
-            i++;
-        }
-
-        if(!separatorFound) throw new MalformedRequestException("Bad header line", RESPONSE_FOR_MALFORMED);
-        if(i == length) return header;
-
-        mutableString.clear();
-        if(rawHeader.charAt(i) == ' ') i++;
-
-        while(i < length) {
-
-            mutableString.append(rawHeader.charAt(i++));
-        }
-
-        header[1] = mutableString.toString();
-        return header;
     }
 
     ///..
@@ -311,6 +266,18 @@ public final class HttpServer extends Server {
                 ApplicationProperties.SERVER_SOCKET_ACCEPT_QUEUE_SIZE,
                 InetAddress.ofLiteral(address)
             );
+
+            if(serverSocket instanceof final SSLServerSocket casted) {
+
+                casted.setEnabledProtocols(new String[] {"TLSv1.3"});
+
+                casted.setEnabledCipherSuites(new String[] {
+
+                    "TLS_AES_256_GCM_SHA384",
+                    "TLS_AES_128_GCM_SHA256",
+                    "TLS_CHACHA20_POLY1305_SHA256"
+                });
+            }
 
             final Thread acceptorThread = GenericUtils.spawnVirtualThread(
 

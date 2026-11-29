@@ -28,15 +28,18 @@ public final class MutableString implements CharSequence {
     ///
     public void append(final byte character) {
 
-        if(this.index >= this.characters.length) this.grow();
+        if(this.index >= this.characters.length) {
+
+            this.characters = Arrays.copyOf(this.characters, (this.characters.length * 2) + 1);
+        }
+
         this.characters[this.index++] = character;
     }
 
     ///..
     public void append(final char character) {
 
-        if(this.index >= this.characters.length) this.grow();
-        this.characters[this.index++] = (byte)character;
+        this.append((byte)character);
     }
 
     ///..
@@ -77,6 +80,26 @@ public final class MutableString implements CharSequence {
     }
 
     ///..
+    public String toLowerCaseString() {
+
+        for(int i = 0; i < this.index; i++) {
+
+            final byte character = this.characters[i];
+
+            if(
+                (character >= 0x41 && character <= 0x5A) ||
+                ((character & 0x00_00_00_FF) >= 0xC0 && (character & 0x00_00_00_FF) <= 0xD6) ||
+                ((character & 0x00_00_00_FF) >= 0xD8 && (character & 0x00_00_00_FF) <= 0xDE)
+            ) {
+
+                this.characters[i] = (byte)(character + 0x20);
+            }
+        }
+
+        return this.toString();
+    }
+
+    ///..
     @Override
     public int length() {
 
@@ -102,17 +125,20 @@ public final class MutableString implements CharSequence {
     public boolean equals(final Object other) {
 
         if(this == other) return true;
-        if(!(other instanceof MutableString)) return false;
 
-        final MutableString casted = (MutableString)other;
-        if(this.index != casted.index) return false;
+        if(other instanceof final MutableString casted) {
 
-        for(int i = 0; i < this.index; i++) {
+            if(this.index != casted.index) return false;
 
-            if(this.characters[i] != casted.characters[i]) return false;
+            for(int i = 0; i < this.index; i++) {
+
+                if(this.characters[i] != casted.characters[i]) return false;
+            }
+
+            return true;
         }
 
-        return true;
+        return false;
     }
 
     ///..
@@ -137,17 +163,11 @@ public final class MutableString implements CharSequence {
     }
 
     ///.
-    private void grow() {
-
-        this.characters = Arrays.copyOf(this.characters, this.characters.length * 2);
-    }
-
-    ///..
     private void grow(final int length) {
 
         if(this.index + length >= this.characters.length) {
 
-            this.characters = Arrays.copyOf(this.characters, this.characters.length + length);
+            this.characters = Arrays.copyOf(this.characters, (this.characters.length + length) << 1);
         }
     }
 

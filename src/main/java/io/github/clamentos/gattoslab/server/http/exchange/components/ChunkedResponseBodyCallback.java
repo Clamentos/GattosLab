@@ -1,4 +1,4 @@
-package io.github.clamentos.gattoslab.server.http.exchange.components.body;
+package io.github.clamentos.gattoslab.server.http.exchange.components;
 
 ///
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;

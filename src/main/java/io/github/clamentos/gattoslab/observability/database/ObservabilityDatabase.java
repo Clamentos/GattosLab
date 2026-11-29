@@ -11,6 +11,7 @@ import io.github.clamentos.gattoslab.utils.GenericUtils;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.net.InetAddress;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
@@ -78,7 +79,7 @@ public final class ObservabilityDatabase {
     }
 
     ///..
-    public List<String> readRequests(
+    public List<RequestMetricsEntity> readRequests(
 
         final long startTime,
         final long endTime,
@@ -90,7 +91,7 @@ public final class ObservabilityDatabase {
 
     ) throws IOException, IllegalArgumentException {
 
-        return this.fetch(startTime, endTime, requestMetricsDirectory, line -> {
+        final List<String> records = this.fetch(startTime, endTime, requestMetricsDirectory, line -> {
 
             final List<String> request = GenericUtils.fastSplit(line, ApplicationProperties.FIELD_SEPARATOR);
             final long requestTimestamp = Long.parseLong(request.get(0));
@@ -107,18 +108,77 @@ public final class ObservabilityDatabase {
 
             return !isExcluded;
         });
+
+        final int length = records.size();
+        final List<RequestMetricsEntity> entities = new ArrayList<>(length);
+
+        for(int i = 0; i < length; i++) {
+
+            final List<String> splits = GenericUtils.fastSplit(records.get(i), ApplicationProperties.FIELD_SEPARATOR);
+
+            entities.add(new RequestMetricsEntity(
+
+                Long.parseLong(splits.get(0)),
+                Integer.parseInt(splits.get(1)),
+                splits.get(2),
+                splits.get(3),
+                splits.get(4),
+                Boolean.parseBoolean(splits.get(5)),
+                Short.parseShort(splits.get(6)),
+                Boolean.parseBoolean(splits.get(7)),
+                InetAddress.ofLiteral(splits.get(8))
+            ));
+        }
+
+        return entities;
     }
 
     ///..
-    public List<String> readSystemMetrics(final long startTime, final long endTime) throws IOException, IllegalArgumentException {
+    public List<SystemMetricsEntity> readSystemMetrics(final long startTime, final long endTime) throws IOException, IllegalArgumentException {
 
-        return this.fetch(startTime, endTime, systemMetricsDirectory, line -> {
+        final List<String> records = this.fetch(startTime, endTime, systemMetricsDirectory, line -> {
 
             final List<String> metrics = GenericUtils.fastSplit(line, ApplicationProperties.FIELD_SEPARATOR);
             final long requestTimestamp = Long.parseLong(metrics.get(0));
 
             return requestTimestamp >= startTime && requestTimestamp <= endTime;
         });
+
+        final int length = records.size();
+        final List<SystemMetricsEntity> entities = new ArrayList<>(length);
+
+        for(int i = 0; i < length; i++) {
+
+            final List<String> splits = GenericUtils.fastSplit(records.get(i), ApplicationProperties.FIELD_SEPARATOR);
+
+            entities.add(new SystemMetricsEntity(
+
+                Long.parseLong(splits.get(0)),
+                Long.parseLong(splits.get(1)),
+                Long.parseLong(splits.get(2)),
+                Long.parseLong(splits.get(3)),
+                Long.parseLong(splits.get(4)),
+                Long.parseLong(splits.get(5)),
+                Long.parseLong(splits.get(6)),
+                Long.parseLong(splits.get(7)),
+                Long.parseLong(splits.get(8)),
+                Long.parseLong(splits.get(9)),
+                Long.parseLong(splits.get(10)),
+                Long.parseLong(splits.get(11)),
+                Long.parseLong(splits.get(12)),
+                Long.parseLong(splits.get(13)),
+                Long.parseLong(splits.get(14)),
+                Long.parseLong(splits.get(15)),
+                Long.parseLong(splits.get(16)),
+                Long.parseLong(splits.get(17)),
+                Long.parseLong(splits.get(18)),
+                Long.parseLong(splits.get(19)),
+                Long.parseLong(splits.get(20)),
+                Long.parseLong(splits.get(21))
+            ));
+        }
+
+        return entities;
     }
 
     ///.

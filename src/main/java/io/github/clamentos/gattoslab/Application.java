@@ -23,7 +23,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
-import java.util.Locale;
 
 ///
 public class Application {
@@ -58,7 +57,9 @@ public class Application {
         shutdownHook.add(LoggerRoot.getInstance());
         Runtime.getRuntime().addShutdownHook(GenericUtils.createVirtualThread("gattos-lab-shutdown-hook-task", shutdownHook));
 
-        final ApplicationProperties applicationProperties = resolveProfile(args.length > 0 ? args[0] : null);
+        final ApplicationProperties applicationProperties = new ApplicationProperties(args.length > 0 ? args[0] : null);
+
+        logger.info("Using profile '" + (args.length > 0 ? args[0] : null) + "'");
         logger.info("Illegal user path contains: " + applicationProperties.getIllegalPathContains());
 
         final BatchScheduler batchScheduler = new BatchScheduler();
@@ -70,7 +71,14 @@ public class Application {
         final ConnectionsTracker connectionsTracker = new ConnectionsTracker(squashingLogger, applicationProperties);
         shutdownHook.add(connectionsTracker);
 
-        final ObservabilityService observabilityService = new ObservabilityService(applicationProperties, connectionsTracker, batchScheduler);
+        final ObservabilityService observabilityService = new ObservabilityService(
+
+            applicationProperties,
+            squashingLogger,
+            connectionsTracker,
+            batchScheduler
+        );
+
         shutdownHook.add(observabilityService);
 
         final ResourceMappings resourceMappings = new ResourceMappings(applicationProperties);
@@ -94,35 +102,12 @@ public class Application {
             squashingLogger,
             batchScheduler,
             connectionsTracker,
+            observabilityService,
             filter,
             handler
         );
 
         shutdownHook.add(requestExchanger);
-    }
-
-    ///.
-    private static ApplicationProperties resolveProfile(final String profile) throws IOException, IllegalArgumentException {
-
-        if(profile == null || profile.isBlank()) {
-
-            logger.warning("No profile provided, defaulting to 'dev'");
-            return new ApplicationProperties("dev");
-        }
-
-        else {
-
-            final String profileLower = profile.toLowerCase(Locale.US);
-
-            if(!"dev".equals(profileLower) && !"prod".equals(profileLower) && !"test".equals(profileLower)) {
-
-                logger.warning("Unknown profile '" + profile + "', defaulting to dev");
-                return new ApplicationProperties("dev");
-            }
-
-            logger.info("Using profile '" + profileLower + "'");
-            return new ApplicationProperties(profileLower);
-        }
     }
 
     ///

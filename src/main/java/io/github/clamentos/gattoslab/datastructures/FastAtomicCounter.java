@@ -1,6 +1,9 @@
 package io.github.clamentos.gattoslab.datastructures;
 
 ///
+import io.github.clamentos.gattoslab.utils.GenericUtils;
+
+///..
 import java.util.concurrent.atomic.AtomicLongArray;
 
 ///
@@ -13,8 +16,8 @@ public final class FastAtomicCounter {
     ///
     public FastAtomicCounter() {
 
-        final int cacheLineSize = 64;
-        final int length = Runtime.getRuntime().availableProcessors() * cacheLineSize;
+        final int cacheLineSize = GenericUtils.CPU_CACHE_LINE_SIZE_BYTES;
+        final int length = GenericUtils.CPU_THREAD_COUNT * cacheLineSize;
 
         this.dwordsPerCacheLine = cacheLineSize / Long.BYTES;
         this.paddedCounters = new AtomicLongArray(length);

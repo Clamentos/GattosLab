@@ -1,7 +1,11 @@
 package io.github.clamentos.gattoslab.server.http.exchange.components;
 
 ///
+import java.util.Arrays;
 import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 ///..
 import lombok.AccessLevel;
@@ -17,43 +21,53 @@ public enum MimeType {
 
     ///
     CSS("text/css"),
-    GIF("image/gif"),
     HTML("text/html"),
+    JS("text/javascript"),
+    JSON("text/json"),
+    TXT("text/plain"),
+    XML("text/xml"),
+
+    ///..
+    APNG("image/apng"),
+    AVIF("image/avif"),
+    GIF("image/gif"),
     ICO("image/x-icon"),
     JPEG("image/jpeg"),
     JPG("image/jpg"),
-    JS("application/javascript"),
-    JSON("application/json"),
     PNG("image/png"),
     SVG("image/svg+xml"),
-    TEXT("text/plain"),
-    XML("application/xml");
+    WEBP("image/webp"),
 
-    ///
+    ///..
+    AVI("video/x-msvideo"),
+    MKV("video/x-matroska"),
+    MOV("video/quicktime"),
+    MP4("video/mp4"),
+    MPG("video/mpeg"),
+    WEBM("video/webm"),
+
+    ///..
+    AAC("audio/aac"),
+    FLAC("audio/flac"),
+    MIDI("audio/midi"),
+    MP3("audio/mpeg"),
+    OPUS("audio/opus"),
+    WAV("audio/wav");
+
+    ///.
+    private static final Map<String, MimeType> MAPPINGS = Arrays.stream(MimeType.values()).collect(Collectors.toMap(
+
+        MimeType::name,
+        Function.identity()
+    ));
+
+    ///.
     private final String responseValue;
 
     ///
     public static MimeType decode(final String fileExtension) {
 
-        if(fileExtension == null) return null;
-
-        switch(fileExtension.toUpperCase(Locale.US)) {
-
-            case "CSS": return MimeType.CSS;
-            case "GIF": return MimeType.GIF;
-            case "HTML": return MimeType.HTML;
-            case "ICO": return MimeType.ICO;
-            case "JPEG": return MimeType.JPEG;
-            case "JPG": return MimeType.JPG;
-            case "JS": return MimeType.JS;
-            case "JSON": return MimeType.JSON;
-            case "PNG": return MimeType.PNG;
-            case "SVG": return MimeType.SVG;
-            case "TXT": return MimeType.TEXT;
-            case "XML": return MimeType.XML;
-
-            default: return null;
-        }
+        return MAPPINGS.get(fileExtension.toUpperCase(Locale.US));
     }
 
     ///

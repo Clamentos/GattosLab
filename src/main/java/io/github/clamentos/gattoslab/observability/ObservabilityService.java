@@ -7,6 +7,7 @@ import io.github.clamentos.gattoslab.observability.database.ObservabilityDatabas
 import io.github.clamentos.gattoslab.observability.database.ObservabilityDirectory;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.observability.logging.LoggerRoot;
+import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
 import io.github.clamentos.gattoslab.observability.metrics.SystemMetricsService;
 import io.github.clamentos.gattoslab.observability.metrics.entities.RequestMetricsEntity;
 import io.github.clamentos.gattoslab.observability.metrics.entities.SystemMetricsEntity;
@@ -19,10 +20,10 @@ import io.github.clamentos.gattoslab.observability.metrics.entities.chart.LineCh
 import io.github.clamentos.gattoslab.observability.metrics.entities.chart.LineChartEntry;
 import io.github.clamentos.gattoslab.scheduling.BatchScheduler;
 import io.github.clamentos.gattoslab.server.components.connection.ConnectionsTracker;
+import io.github.clamentos.gattoslab.server.http.exchange.components.ChunkedResponseBodyCallback;
 import io.github.clamentos.gattoslab.server.http.exchange.components.HttpExchange;
 import io.github.clamentos.gattoslab.server.http.exchange.components.HttpHeader;
 import io.github.clamentos.gattoslab.server.http.exchange.components.HttpStatus;
-import io.github.clamentos.gattoslab.server.http.exchange.components.body.ChunkedResponseBodyCallback;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
@@ -32,6 +33,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -46,7 +48,11 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class ObservabilityService implements Closeable {
 
     ///
+    private static final int SLEEP_NANOS = 100_000;
+
+    ///.
     private final Logger logger;
+    private final SquashingLogger squashingLogger;
 
     ///..
     private final ObservabilityDirectory<RequestMetricsEntity> requestMetricsDirectory;
@@ -63,12 +69,15 @@ public final class ObservabilityService implements Closeable {
     public ObservabilityService(
         
         final ApplicationProperties applicationProperties,
+        final SquashingLogger squashingLogger,
         final ConnectionsTracker httpConnectionsTracker,
         final BatchScheduler batchScheduler
 
     ) throws IOException {
 
         this.logger = new Logger();
+        this.squashingLogger = squashingLogger;
+
         final Logger fileLogger = new Logger(ObservabilityDirectory.class.getSimpleName());
 
         this.requestMetricsDirectory = new ObservabilityDirectory<>(fileLogger, ApplicationProperties.REQUEST_METRICS_FILE_PATH_TEMPLATE);
@@ -110,14 +119,14 @@ public final class ObservabilityService implements Closeable {
 
         batchScheduler.schedule(
 
-            () -> this.currentSiphonReference.get().drain(),
+            _ -> this.currentSiphonReference.get().drain(),
             "gattos-lab-metrics-drain-task",
             ApplicationProperties.REQUEST_METRICS_DRAIN_CRON
         );
 
         batchScheduler.schedule(
 
-            () -> this.retentionTask(applicationProperties.getObservabilityRetention()),
+            now -> this.retentionTask(now, applicationProperties.getObservabilityRetention()),
             "gattos-lab-observability-retention-task",
             ApplicationProperties.OBSERVABILITY_RETENTION_CRON
         );
@@ -299,41 +308,39 @@ public final class ObservabilityService implements Closeable {
 
         if(bucketSize <= 0) throw new IllegalArgumentException("Filter field 'bucketSize' must be > 0");
 
-        final List<String> systemMetrics = this.observabilityDatabase.readSystemMetrics(startTimestamp, endTimestamp);
+        final List<SystemMetricsEntity> systemMetrics = this.observabilityDatabase.readSystemMetrics(startTimestamp, endTimestamp);
         final int length = systemMetrics.size();
 
         final Map<Long, SystemMetricsAggregationEntity> aggregationMap = new HashMap<>();
 
         for(int i = 0; i < length; i++) {
 
-            final List<String> splits = GenericUtils.fastSplit(systemMetrics.get(i), ApplicationProperties.FIELD_SEPARATOR);
-            final long bucket = (Long.parseLong(splits.get(0)) / bucketSize) * bucketSize;
+            final SystemMetricsEntity systemMetric = systemMetrics.get(i);
+            final long bucket = (systemMetric.getTimestamp() / bucketSize) * bucketSize;
 
             final SystemMetricsAggregationEntity aggregation = aggregationMap.computeIfAbsent(bucket, _ -> new SystemMetricsAggregationEntity());
 
-            aggregation.setPlatformThreads(aggregation.getPlatformThreads() + Long.parseLong(splits.get(1)));
-            aggregation.setClassesLoaded(aggregation.getClassesLoaded() + Long.parseLong(splits.get(2)));
-            aggregation.setSockets(aggregation.getSockets() + Long.parseLong(splits.get(3)));
-            aggregation.setSocketsOpened(Math.max(aggregation.getSocketsOpened(), Long.parseLong(splits.get(4))));
-            aggregation.setSocketsClosed(Math.max(aggregation.getSocketsClosed(), Long.parseLong(splits.get(5))));
-            aggregation.setTcpPoolIdle(aggregation.getTcpPoolIdle() + Long.parseLong(splits.get(6)));
-            aggregation.setTcpPoolBusy(aggregation.getTcpPoolBusy() + Long.parseLong(splits.get(7)));
-            aggregation.setHttpPoolIdle(aggregation.getHttpPoolIdle() + Long.parseLong(splits.get(8)));
-            aggregation.setHttpPoolBusy(aggregation.getHttpPoolBusy() + Long.parseLong(splits.get(9)));
-            aggregation.setFileReads(aggregation.getFileReads() + Long.parseLong(splits.get(10)));
-            aggregation.setFileWrites(aggregation.getFileWrites() + Long.parseLong(splits.get(11)));
-            aggregation.setSocketReads(aggregation.getSocketReads() + Long.parseLong(splits.get(12)));
-            aggregation.setSocketWrites(aggregation.getSocketWrites() + Long.parseLong(splits.get(13)));
-            aggregation.setGcCounts(aggregation.getGcCounts() + Long.parseLong(splits.get(14)));
-            aggregation.setGcPauseMilliseconds(aggregation.getGcPauseMilliseconds() + Long.parseLong(splits.get(15)));
-            aggregation.setCpuLoadJvmUser(aggregation.getCpuLoadJvmUser() + Long.parseLong(splits.get(16)));
-            aggregation.setCpuLoadJvmSystem(aggregation.getCpuLoadJvmSystem() + Long.parseLong(splits.get(17)));
-            aggregation.setCpuLoadMachineTotal(aggregation.getCpuLoadMachineTotal() + Long.parseLong(splits.get(18)));
-            aggregation.setSystemMemoryUsed(aggregation.getSystemMemoryUsed() + Long.parseLong(splits.get(19)));
-            aggregation.setMetaSpaceUsed(aggregation.getMetaSpaceUsed() + Long.parseLong(splits.get(20)));
-            aggregation.setHeapUsed(aggregation.getHeapUsed() + Long.parseLong(splits.get(21)));
-            aggregation.setStorageUsed(aggregation.getStorageUsed() + Long.parseLong(splits.get(22)));
-            aggregation.setRequestMetricsEquilibrium(aggregation.getRequestMetricsEquilibrium() + Long.parseLong(splits.get(23)));
+            aggregation.setPlatformThreads(aggregation.getPlatformThreads() + systemMetric.getPlatformThreads());
+            aggregation.setClassesLoaded(aggregation.getClassesLoaded() + systemMetric.getClassesLoaded());
+            aggregation.setSockets(aggregation.getSockets() + systemMetric.getSockets());
+            aggregation.setSocketsOpened(Math.max(aggregation.getSocketsOpened(), systemMetric.getSocketsOpened()));
+            aggregation.setSocketsClosed(Math.max(aggregation.getSocketsClosed(), systemMetric.getSocketsClosed()));
+            aggregation.setHttpPoolIdle(aggregation.getHttpPoolIdle() + systemMetric.getHttpPoolIdle());
+            aggregation.setHttpPoolBusy(aggregation.getHttpPoolBusy() + systemMetric.getHttpPoolBusy());
+            aggregation.setFileReads(aggregation.getFileReads() + systemMetric.getFileReads());
+            aggregation.setFileWrites(aggregation.getFileWrites() + systemMetric.getFileWrites());
+            aggregation.setSocketReads(aggregation.getSocketReads() + systemMetric.getSocketReads());
+            aggregation.setSocketWrites(aggregation.getSocketWrites() + systemMetric.getSocketWrites());
+            aggregation.setGcCounts(aggregation.getGcCounts() + systemMetric.getGcCounts());
+            aggregation.setGcPauseMilliseconds(aggregation.getGcPauseMilliseconds() + systemMetric.getGcPauseMilliseconds());
+            aggregation.setCpuLoadJvmUser(aggregation.getCpuLoadJvmUser() + systemMetric.getCpuLoadJvmUser());
+            aggregation.setCpuLoadJvmSystem(aggregation.getCpuLoadJvmSystem() + systemMetric.getCpuLoadJvmSystem());
+            aggregation.setCpuLoadMachineTotal(aggregation.getCpuLoadMachineTotal() + systemMetric.getCpuLoadMachineTotal());
+            aggregation.setSystemMemoryUsed(aggregation.getSystemMemoryUsed() + systemMetric.getSystemMemoryUsed());
+            aggregation.setMetaSpaceUsed(aggregation.getMetaSpaceUsed() + systemMetric.getMetaSpaceUsed());
+            aggregation.setHeapUsed(aggregation.getHeapUsed() + systemMetric.getHeapUsed());
+            aggregation.setStorageUsed(aggregation.getStorageUsed() + systemMetric.getStorageUsed());
+            aggregation.setRequestMetricsEquilibrium(aggregation.getRequestMetricsEquilibrium() + systemMetric.getRequestMetricsEquilibrium());
             aggregation.setCount(aggregation.getCount() + 1);
         }
 
@@ -376,24 +383,22 @@ public final class ObservabilityService implements Closeable {
                 datasets[2].getData()[i] = Math.ceilDiv(aggregation.getSockets(), count);
                 datasets[3].getData()[i] = aggregation.getSocketsOpened();
                 datasets[4].getData()[i] = aggregation.getSocketsClosed();
-                datasets[5].getData()[i] = Math.ceilDiv(aggregation.getTcpPoolIdle(), count);
-                datasets[6].getData()[i] = Math.ceilDiv(aggregation.getTcpPoolBusy(), count);
-                datasets[7].getData()[i] = Math.ceilDiv(aggregation.getHttpPoolIdle(), count);
-                datasets[8].getData()[i] = Math.ceilDiv(aggregation.getHttpPoolBusy(), count);
-                datasets[9].getData()[i] = aggregation.getFileReads();
-                datasets[10].getData()[i] = aggregation.getFileWrites();
-                datasets[11].getData()[i] = aggregation.getSocketReads();
-                datasets[12].getData()[i] = aggregation.getSocketWrites();
-                datasets[13].getData()[i] = aggregation.getGcCounts();
-                datasets[14].getData()[i] = aggregation.getGcPauseMilliseconds();
-                datasets[15].getData()[i] = Math.ceilDiv(aggregation.getCpuLoadJvmUser(), count);
-                datasets[16].getData()[i] = Math.ceilDiv(aggregation.getCpuLoadJvmSystem(), count);
-                datasets[17].getData()[i] = Math.ceilDiv(aggregation.getCpuLoadMachineTotal(), count);
-                datasets[18].getData()[i] = Math.ceilDiv(aggregation.getSystemMemoryUsed(), count);
-                datasets[19].getData()[i] = Math.ceilDiv(aggregation.getMetaSpaceUsed(), count);
-                datasets[20].getData()[i] = Math.ceilDiv(aggregation.getHeapUsed(), count);
-                datasets[21].getData()[i] = Math.ceilDiv(aggregation.getStorageUsed(), count);
-                datasets[22].getData()[i] = aggregation.getRequestMetricsEquilibrium();
+                datasets[5].getData()[i] = Math.ceilDiv(aggregation.getHttpPoolIdle(), count);
+                datasets[6].getData()[i] = Math.ceilDiv(aggregation.getHttpPoolBusy(), count);
+                datasets[7].getData()[i] = aggregation.getFileReads();
+                datasets[8].getData()[i] = aggregation.getFileWrites();
+                datasets[9].getData()[i] = aggregation.getSocketReads();
+                datasets[10].getData()[i] = aggregation.getSocketWrites();
+                datasets[11].getData()[i] = aggregation.getGcCounts();
+                datasets[12].getData()[i] = aggregation.getGcPauseMilliseconds();
+                datasets[13].getData()[i] = Math.ceilDiv(aggregation.getCpuLoadJvmUser(), count);
+                datasets[14].getData()[i] = Math.ceilDiv(aggregation.getCpuLoadJvmSystem(), count);
+                datasets[15].getData()[i] = Math.ceilDiv(aggregation.getCpuLoadMachineTotal(), count);
+                datasets[16].getData()[i] = Math.ceilDiv(aggregation.getSystemMemoryUsed(), count);
+                datasets[17].getData()[i] = Math.ceilDiv(aggregation.getMetaSpaceUsed(), count);
+                datasets[18].getData()[i] = Math.ceilDiv(aggregation.getHeapUsed(), count);
+                datasets[19].getData()[i] = Math.ceilDiv(aggregation.getStorageUsed(), count);
+                datasets[20].getData()[i] = aggregation.getRequestMetricsEquilibrium();
             }
         }
 
@@ -402,24 +407,13 @@ public final class ObservabilityService implements Closeable {
 
         charts[0] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[0]});
         charts[1] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[1]});
-
-        charts[2] = new LineChartEntity(timeline, new LineChartEntry[]{
-
-            datasets[2],
-            datasets[3],
-            datasets[4],
-            datasets[5],
-            datasets[6],
-            datasets[7],
-            datasets[8]
-        });
-
-        charts[3] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[9], datasets[10], datasets[11], datasets[12]});
-        charts[4] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[13], datasets[14]});
-        charts[5] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[15], datasets[16], datasets[17]});
-        charts[6] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[18], datasets[19], datasets[20]});
-        charts[7] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[21]});
-        charts[8] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[22]});
+        charts[2] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[2], datasets[3], datasets[4], datasets[5], datasets[6]});
+        charts[3] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[7], datasets[8], datasets[9], datasets[10]});
+        charts[4] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[11], datasets[12]});
+        charts[5] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[13], datasets[14], datasets[15]});
+        charts[6] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[16], datasets[17], datasets[18]});
+        charts[7] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[19]});
+        charts[8] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[20]});
 
         return writer -> {
 
@@ -558,10 +552,15 @@ public final class ObservabilityService implements Closeable {
 
         if(exchange.getResponseStatus() != HttpStatus.TOO_MANY_REQUESTS) {
 
-            while(!(this.currentSiphonReference.get().update(entity -> this.updateRequestMetrics(entity, exchange, status)))) {
+            int attempts = ApplicationProperties.MAX_OBSERVABILITY_POLL_ATTEMPTS;
 
-                GenericUtils.silentSleepNanos(100_000);
+            while(attempts > 0 && !(this.currentSiphonReference.get().update(entity -> this.updateRequestMetrics(entity, exchange, status)))) {
+
+                GenericUtils.silentSleepNanos(SLEEP_NANOS);
+                attempts--;
             }
+
+            if(attempts == 0) this.squashingLogger.warning(GenericUtils.composeMessageForSquash("requestEndedInternal time out"));
         }
 
         this.systemMetricsService.requestMetricCreated();
@@ -631,11 +630,11 @@ public final class ObservabilityService implements Closeable {
     }
 
     ///..
-    private void pollSystemMetricsTask() {
+    private void pollSystemMetricsTask(final long now) {
 
         if(this.systemMetricsService != null) {
 
-            final SystemMetricsEntity systemMetric = this.systemMetricsService.sample();
+            final SystemMetricsEntity systemMetric = this.systemMetricsService.sample(now);
 
             if(systemMetric != null) {
 
@@ -653,10 +652,16 @@ public final class ObservabilityService implements Closeable {
     }
 
     ///..
-    private void retentionTask(final Duration retention) {
+    private void retentionTask(final long now, final Duration retention) {
 
         final long days = retention.toDays();
-        final LocalDateTime boundaryDate = LocalDateTime.now(GenericUtils.DEFAULT_ZONE_ID).minusDays(days).truncatedTo(ChronoUnit.HOURS);
+
+        final LocalDateTime boundaryDate = LocalDateTime
+
+            .ofInstant(Instant.ofEpochMilli(now), GenericUtils.DEFAULT_ZONE_ID)
+            .minusDays(days)
+            .truncatedTo(ChronoUnit.HOURS)
+        ;
 
         final int numLogFilesDeleted = this.applyRetention(LoggerRoot.getInstance().getLogsDirectory(), boundaryDate);
         final int numRequestMetricFilesDeleted = this.applyRetention(requestMetricsDirectory, boundaryDate);
@@ -674,7 +679,7 @@ public final class ObservabilityService implements Closeable {
     }
 
     ///..
-    private void createReportTask() {
+    private void createReportTask(final long now) {
 
         logger.info("Begin IP abuse report generation...");
 

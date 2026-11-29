@@ -56,7 +56,7 @@ public class SquashingLogger implements Closeable {
     public void close() {
 
         this.logger.info("Begin shutdown...");
-        this.logTask();
+        this.logTask(0);
         this.logger.info("End shutdown");
     }
 
@@ -73,7 +73,7 @@ public class SquashingLogger implements Closeable {
     }
 
     ///..
-    private void logTask() {
+    private void logTask(final long now) {
 
         final MutableString mutableString = new MutableString(128);
 

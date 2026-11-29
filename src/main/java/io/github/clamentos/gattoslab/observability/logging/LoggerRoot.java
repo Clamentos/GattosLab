@@ -11,6 +11,8 @@ import io.github.clamentos.gattoslab.utils.GenericUtils;
 ///..
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -21,6 +23,10 @@ import lombok.Getter;
 public final class LoggerRoot implements Closeable {
 
     ///
+    public static final StringWriter EXCEPTION_STRING_WRITER = new StringWriter();
+    public static final PrintWriter EXCEPTION_PRINT_WRITER = new PrintWriter(EXCEPTION_STRING_WRITER);
+
+    ///..
     private static final int SLEEP_NANOS = 100_000;
     private static final LoggerRoot INSTANCE = new LoggerRoot();
 
@@ -73,7 +79,7 @@ public final class LoggerRoot implements Closeable {
 
     ///..
     @Override
-    public void close() {
+    public void close() throws IOException {
 
         try {
 
@@ -85,15 +91,26 @@ public final class LoggerRoot implements Closeable {
 
             Thread.currentThread().interrupt();
         }
+
+        EXCEPTION_STRING_WRITER.close();
+        EXCEPTION_PRINT_WRITER.close();
     }
 
     ///.
     private void log(final LogSeverity severity, final String logger, final String message, final Throwable exception) {
 
-        while(!(this.currentSiphonReference.get().update(entity -> this.updateLogEvent(entity, severity, logger, message, exception)))) {
+        int attempts = ApplicationProperties.MAX_OBSERVABILITY_POLL_ATTEMPTS;
+
+        while(
+            attempts > 0 &&
+            !(this.currentSiphonReference.get().update(entity -> this.updateLogEvent(entity, severity, logger, message, exception)))
+        ) {
 
             GenericUtils.silentSleepNanos(SLEEP_NANOS);
+            attempts--;
         }
+
+        if(attempts == 0) System.err.println(System.currentTimeMillis() + " >> " + "log time out");
     }
 
     ///..
@@ -140,6 +157,7 @@ public final class LoggerRoot implements Closeable {
             try {
 
                 this.logsDirectory.write(logEvents, true);
+                EXCEPTION_STRING_WRITER.getBuffer().trimToSize();
             }
 
             catch(final IOException exc) {

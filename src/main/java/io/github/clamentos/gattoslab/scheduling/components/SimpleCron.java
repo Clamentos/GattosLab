@@ -6,6 +6,7 @@ import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
 import java.util.Map;
+import java.util.function.Consumer;
 
 ///..
 import lombok.Getter;
@@ -17,7 +18,7 @@ public final class SimpleCron {
     private final Logger logger;
 
     ///..
-    private final Runnable task;
+    private final Consumer<Long> task;
     private final String name;
 
     ///..
@@ -28,7 +29,8 @@ public final class SimpleCron {
     private long nextTriggerTimestamp;
 
     ///
-    public SimpleCron(final Logger logger, final String simpleCron, final Runnable task, final String name) throws IllegalArgumentException {
+    public SimpleCron(final Logger logger, final String simpleCron, final Consumer<Long> task, final String name)
+    throws IllegalArgumentException {
 
         this.logger = logger;
 
@@ -52,7 +54,7 @@ public final class SimpleCron {
 
                 try {
 
-                    this.task.run();
+                    this.task.accept(timestamp);
                 }
 
                 catch(final RuntimeException exc) {

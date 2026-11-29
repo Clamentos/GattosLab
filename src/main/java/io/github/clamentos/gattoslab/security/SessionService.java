@@ -9,9 +9,9 @@ import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
 import io.github.clamentos.gattoslab.scheduling.BatchScheduler;
 import io.github.clamentos.gattoslab.security.components.SecurityFailure;
 import io.github.clamentos.gattoslab.security.components.Session;
+import io.github.clamentos.gattoslab.server.http.exchange.components.ChunkedResponseBodyCallback;
 import io.github.clamentos.gattoslab.server.http.exchange.components.HttpExchange;
 import io.github.clamentos.gattoslab.server.http.exchange.components.HttpHeader;
-import io.github.clamentos.gattoslab.server.http.exchange.components.body.ChunkedResponseBodyCallback;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
@@ -21,6 +21,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.EnumMap;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Random;
@@ -37,10 +38,13 @@ public final class SessionService {
     ///..
     private final Map<MutableString, Session> sessions;
     private final AtomicInteger sessionCounter;
-    private final Random randomness;
 
     ///..
-    private final byte[] loginPassword;
+    private final Random randomness;
+    private final MessageDigest digester;
+
+    ///..
+    private final byte[] loginPasswordHash;
     private final String cookieProperties;
     private final Map<SecurityFailure, Pair<SecurityFailure, Long>> failuresCache;
 
@@ -58,9 +62,13 @@ public final class SessionService {
 
         this.sessions = new ConcurrentHashMap<>();
         this.sessionCounter = new AtomicInteger();
-        this.randomness = SecureRandom.getInstanceStrong();
 
-        this.loginPassword = applicationProperties.getLoginPassword().getBytes(StandardCharsets.ISO_8859_1);
+        this.randomness = SecureRandom.getInstanceStrong();
+        this.digester = MessageDigest.getInstance("SHA3-512");
+
+        final HexFormat hexer = HexFormat.of();
+
+        this.loginPasswordHash = hexer.parseHex(new String(applicationProperties.getLoginPasswordHash().getBytes(StandardCharsets.ISO_8859_1)));
         this.cookieProperties = applicationProperties.getCookieProperties();
 
         this.failuresCache = new EnumMap<>(SecurityFailure.class);
@@ -80,7 +88,7 @@ public final class SessionService {
 
         final String authorizationHeader = exchange.getRequestHeaders().get(HttpHeader.AUTHORIZATION);
 
-        if(authorizationHeader == null || !MessageDigest.isEqual(authorizationHeader.getBytes(StandardCharsets.ISO_8859_1), this.loginPassword)) {
+        if(authorizationHeader == null || !this.isPasswordCorrect(authorizationHeader)) {
 
             this.squashingLogger.warning(GenericUtils.composeMessageForSquash("Login failed for", exchange));
             GenericUtils.silentSleep(ApplicationProperties.LOGIN_FAILURE_PAUSE_DURATION.toMillis());
@@ -128,10 +136,7 @@ public final class SessionService {
     ///..
     public SecurityFailure isAllowed(final HttpExchange exchange) {
 
-        final String cookies = exchange.getRequestHeaders().get(HttpHeader.COOKIE);
-        if(cookies == null || cookies.isEmpty()) return SecurityFailure.INVALID_COOKIE_HEADER;
-
-        final MutableString sessionId = this.extractSessionIdCookie(cookies);
+        final MutableString sessionId = this.extractSessionIdCookie(exchange.getRequestHeaders().get(HttpHeader.COOKIE));
         if(sessionId == null) return SecurityFailure.NO_COOKIE_FOUND;
 
         final Session session = this.sessions.get(sessionId);
@@ -145,10 +150,10 @@ public final class SessionService {
     ///..
     public void logout(final HttpExchange exchange) {
 
-        final String cookies = exchange.getRequestHeaders().get(HttpHeader.COOKIE);
-        if(cookies == null || cookies.isEmpty()) return;
+        final MutableString sessionId = this.extractSessionIdCookie(exchange.getRequestHeaders().get(HttpHeader.COOKIE));
+        if(sessionId == null) return;
 
-        if(this.sessions.remove(this.extractSessionIdCookie(cookies)) != null) {
+        if(this.sessions.remove(sessionId) != null) {
 
             this.logger.info("Logout successfull for " + GenericUtils.composeFingerprint(exchange));
             this.sessionCounter.decrementAndGet();
@@ -162,6 +167,7 @@ public final class SessionService {
 
             for(final Session session : this.sessions.values()) {
 
+                System.out.println("DBG session " + session.getFingerprint());
                 session.stream(writer);
                 writer.write('\n');
             }
@@ -169,7 +175,16 @@ public final class SessionService {
     }
 
     ///.
+    private boolean isPasswordCorrect(final String password) {
+
+        final byte[] hash = this.digester.digest(password.getBytes(StandardCharsets.ISO_8859_1));
+        return MessageDigest.isEqual(hash, this.loginPasswordHash);
+    }
+
+    ///..
     private MutableString extractSessionIdCookie(final String cookies) {
+
+        if(cookies == null || cookies.isEmpty()) return null;
 
         final int index = cookies.indexOf(ApplicationProperties.SESSION_COOKIE_NAME);
         if(index == -1) return null;
@@ -189,9 +204,8 @@ public final class SessionService {
     }
 
     ///..
-    private void removeExpiredTask() {
+    private void removeExpiredTask(final long now) {
 
-        final long now = System.currentTimeMillis();
         int removedCounter = 0;
 
         for(final Entry<MutableString, Session> entry : this.sessions.entrySet()) {

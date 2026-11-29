@@ -49,34 +49,39 @@ public final class ResourceMappings {
         final Logger logger = new Logger();
         this.siteResourcesMappings = new HashMap<>();
 
-        for(final Entry<Path, Set<String>> resourceMapping : applicationProperties.getSiteResources().entrySet()) {
+        final String siteDiskPathPrefix = applicationProperties.getSiteDiskBasedResourcesPathPrefix();
+        final Map<Path, Set<String>> siteResources = applicationProperties.getSiteResources();
+
+        for(final Entry<Path, Set<String>> siteResourcesMapping : siteResources.entrySet()) {
+
+            final Set<String> domains = siteResourcesMapping.getValue();
 
             final Map<String, StaticResource> mappings = this.generateSiteMappings(
 
                 logger,
-                resourceMapping.getKey(),
-                resourceMapping.getValue(),
-                applicationProperties.getSiteDiskBasedResourcesPathPrefix()
+                siteResourcesMapping.getKey(),
+                domains,
+                siteDiskPathPrefix
             );
 
-            for(final String domain : resourceMapping.getValue()) {
+            for(final String domain : domains) {
 
                 this.siteResourcesMappings.put(domain, mappings);
             }
         }
 
         this.dashboardResourcesMappings = this.generateDashboardMappings(logger, applicationProperties.getDashboardResourcesPath());
-        this.knownDomains = this.generateKnownDomains(applicationProperties.getSiteResources(), applicationProperties.getHttpProxyServers());
+        this.knownDomains = this.generateKnownDomains(siteResources, applicationProperties.getHttpProxyServers());
         this.httpProxyAuthExclusions = applicationProperties.getHttpProxyAuthExclusions();
     }
 
     ///
     public Resource getSite(final String domain, final String path) {
 
-        final Map<String, StaticResource> siteResourcesMapping = this.siteResourcesMappings.get(domain);
-        if(siteResourcesMapping == null) return null;
+        final Map<String, StaticResource> domainMappings = this.siteResourcesMappings.get(domain);
+        if(domainMappings == null) return null;
 
-        return siteResourcesMapping.get(path);
+        return domainMappings.get(path);
     }
 
     ///..
@@ -120,14 +125,7 @@ public final class ResourceMappings {
             final String path = File.separatorChar + prefixedPath.subpath(2, prefixedPath.getNameCount()).toString();
             final Path diskPath = path.contains(siteDiskBasedResourcesPathPrefix) ? Path.of(path) : null;
             final byte[] compressedContent = diskPath == null ? this.compress(prefixedPath) : null;
-
-            MimeType mimeType = MimeType.decode(GenericUtils.fastSplit(path, '.').getLast());
-
-            if(mimeType == null) {
-
-                logger.warning("Could not decode the mime type for '" + path + "', defaulting to TEXT");
-                mimeType = MimeType.TEXT;
-            }
+            final MimeType mimeType = this.decodeMimeType(path, logger);
 
             mappings.put(path.replace('\\', '/'), new StaticResource(AuthorizationAction.ALLOW, mimeType, true, diskPath, compressedContent));
             if(compressedContent != null) compressedSiteSize += compressedContent.length;
@@ -154,20 +152,13 @@ public final class ResourceMappings {
 
             final String path = File.separatorChar + prefixedPath.subpath(2, prefixedPath.getNameCount()).toString();
             final byte[] compressedContent = this.compress(prefixedPath);
+            final MimeType mimeType = this.decodeMimeType(path, logger);
 
             final AuthorizationAction authorizationAction = path.contains(ApplicationProperties.LOGIN_PATH) ?
 
                 AuthorizationAction.ALLOW :
                 AuthorizationAction.REDIRECT
             ;
-
-            MimeType mimeType = MimeType.decode(GenericUtils.fastSplit(path, '.').getLast());
-
-            if(mimeType == null) {
-
-                logger.warning("Could not decode the mime type for '" + path + "', defaulting to TEXT");
-                mimeType = MimeType.TEXT;
-            }
 
             mappings.put(path.replace('\\', '/'), new StaticResource(authorizationAction, mimeType, false, null, compressedContent));
             compressedSiteSize += compressedContent.length;
@@ -232,6 +223,20 @@ public final class ResourceMappings {
 
             return resourceBytes.toByteArray();
         }
+    }
+
+    ///..
+    private MimeType decodeMimeType(final String path, final Logger logger) {
+
+        MimeType mimeType = MimeType.decode(GenericUtils.fastSplit(path, '.').getLast());
+
+        if(mimeType == null) {
+
+            logger.warning("Could not decode the mime type for '" + path + "', defaulting to TEXT");
+            mimeType = MimeType.TXT;
+        }
+
+        return  mimeType;
     }
 
     ///

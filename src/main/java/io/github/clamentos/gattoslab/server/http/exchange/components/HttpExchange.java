@@ -5,20 +5,17 @@ import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.configuration.components.HttpProxy;
 import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
-import io.github.clamentos.gattoslab.datastructures.addresses.IpAddress;
 import io.github.clamentos.gattoslab.server.components.SocketReader;
-import io.github.clamentos.gattoslab.server.http.exchange.components.body.ChunkedResponseBodyCallback;
-import io.github.clamentos.gattoslab.server.http.exchange.components.body.ResponseBodyCallback;
 import io.github.clamentos.gattoslab.server.http.exchange.components.resources.Resource;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
 import java.io.IOException;
+import java.net.InetAddress;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.EnumMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 
@@ -36,7 +33,7 @@ public final class HttpExchange {
     private final long startTime;
 
     ///..
-    private final IpAddress clientRemoteAddress;
+    private final InetAddress clientRemoteAddress;
     private final HttpMethod method;
     private final String uri;
 
@@ -75,7 +72,7 @@ public final class HttpExchange {
     ///
     public HttpExchange(
 
-        final IpAddress clientRemoteAddress,
+        final InetAddress clientRemoteAddress,
         final HttpMethod method,
         final String uri,
         final Map<HttpHeader, String> requestHeaders,
@@ -186,37 +183,42 @@ public final class HttpExchange {
     }
 
     ///..
-    public void respondForProxy(final CharSequence responseLine, final List<CharSequence> headers, final ResponseBodyCallback body)
+    public void respondForProxy(final CharSequence responseLine, final Map<HttpHeader, String> responseHeaders, final SocketReader proxyReader)
     throws IOException {
 
         this.endTime = System.currentTimeMillis();
-        this.responseStatus = HttpStatus.decode(Integer.parseInt(GenericUtils.fastSplit(responseLine, ' ').get(1)));
+        this.responseStatus = HttpStatus.extractFromResponseLine(responseLine);
 
         this.writer.write(responseLine);
         this.writer.write(GenericUtils.NEW_LINE_BYTES);
 
-        final int length = headers.size();
+        for(final Entry<HttpHeader, String> responseHeader : responseHeaders.entrySet()) {
 
-        int contentLength = 0;
-        boolean flag = false;
+            final HttpHeader responseHeaderKey = responseHeader.getKey();
+            final String responseHeaderValue = responseHeader.getValue();
 
-        for(int i = 0; i < length; i++) {
+            this.responseHeaders.put(responseHeaderKey, responseHeaderValue);
 
-            final CharSequence header = headers.get(i);
-            final List<String> headerSplits = GenericUtils.fastSplit(header, ':');
-
-            if(!flag && "Content-Length".equalsIgnoreCase(headerSplits.get(0))) {
-
-                contentLength = Integer.parseInt(headerSplits.get(1).trim());
-                flag = true;
-            }
-
-            this.writer.write(header);
+            this.writer.write(responseHeaderKey.getResponseValue());
+            this.writer.write(responseHeaderValue);
             this.writer.write(GenericUtils.NEW_LINE_BYTES);
         }
 
         this.writer.write(GenericUtils.NEW_LINE_BYTES);
-        body.writeBody(writer, contentLength);
+        final String transferEncoding = responseHeaders.get(HttpHeader.TRANSFER_ENCODING);
+
+        if(transferEncoding != null && transferEncoding.contains("chunked")) {
+
+            proxyReader.transferToChunked(this.writer);
+        }
+
+        else {
+
+            final String contentLength = responseHeaders.get(HttpHeader.CONTENT_LENGTH);
+            final int bodyLength = contentLength != null && !contentLength.isEmpty() ? Integer.parseInt(contentLength) : 0;
+
+            proxyReader.transferTo(this.writer, bodyLength);
+        }
 
         this.isHandled = true;
     }
@@ -233,10 +235,17 @@ public final class HttpExchange {
 
         return
 
-            String.valueOf(this.method) + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
+            (this.proxy != null ? "proxed" : "") + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
+            "start time: " + this.startTime + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
+            "end time: " + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
+            this.method + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
             GenericUtils.normalizedForObservability(String.valueOf(this.uri)) + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
             "Request headers " + this.redactSensitiveHeaders(this.requestHeaders) + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
-            "Response headers " + this.redactSensitiveHeaders(this.responseHeaders)
+            this.responseStatus + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
+            "Response headers " + this.redactSensitiveHeaders(this.responseHeaders) +
+            "is handled: " + this.isHandled + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
+            "is tracked: " + this.isTracked + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
+            "do force close: " + this.doForceClose
         ;
     }
 

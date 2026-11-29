@@ -5,12 +5,11 @@ import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
 import io.github.clamentos.gattoslab.datastructures.interfaces.Entity;
 import io.github.clamentos.gattoslab.datastructures.interfaces.Resettable;
+import io.github.clamentos.gattoslab.observability.logging.LoggerRoot;
 import io.github.clamentos.gattoslab.observability.logging.entities.components.LogSeverity;
 
 ///..
 import java.io.IOException;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 
 ///..
 import lombok.Getter;
@@ -50,11 +49,10 @@ public final class LogEvent implements Resettable, Entity {
 
         if(this.exception != null) {
 
-            final StringWriter stringWriter = new StringWriter();
-            final PrintWriter printWriter = new PrintWriter(stringWriter);
+            LoggerRoot.EXCEPTION_STRING_WRITER.getBuffer().setLength(0);
 
-            this.exception.printStackTrace(printWriter);
-            exceptionString = stringWriter.toString();
+            this.exception.printStackTrace(LoggerRoot.EXCEPTION_PRINT_WRITER);
+            exceptionString = LoggerRoot.EXCEPTION_STRING_WRITER.toString();
         }
 
         else {

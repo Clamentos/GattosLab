@@ -2,6 +2,7 @@ package io.github.clamentos.gattoslab.server;
 
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
+import io.github.clamentos.gattoslab.observability.ObservabilityService;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
 import io.github.clamentos.gattoslab.scheduling.BatchScheduler;
@@ -39,6 +40,7 @@ public final class ServerContainer implements Closeable {
     ///..
     private final ApplicationProperties applicationProperties;
     private final ConnectionsTracker connectionsTracker;
+    private final ObservabilityService observabilityService;
     private final Filter filter;
     private final Handler handler;
 
@@ -57,6 +59,7 @@ public final class ServerContainer implements Closeable {
         final SquashingLogger squashingLogger,
         final BatchScheduler batchScheduler,
         final ConnectionsTracker connectionsTracker,
+        final ObservabilityService observabilityService,
         final Filter filter,
         final Handler handler
 
@@ -67,6 +70,7 @@ public final class ServerContainer implements Closeable {
 
         this.applicationProperties = applicationProperties;
         this.connectionsTracker = connectionsTracker;
+        this.observabilityService = observabilityService;
         this.filter = filter;
         this.handler = handler;
 
@@ -76,7 +80,7 @@ public final class ServerContainer implements Closeable {
 
         this.lock = new ReentrantLock();
 
-        this.instantiateServers(applicationProperties, squashingLogger, connectionsTracker, filter, handler);
+        this.instantiateServers();
         batchScheduler.schedule(this::regenerateServerTask, "gattoslab-server-regeneration-task", ApplicationProperties.SERVER_REGENERATION_CRON);
     }
 
@@ -95,7 +99,7 @@ public final class ServerContainer implements Closeable {
     }
 
     ///.
-    private void regenerateServerTask() {
+    private void regenerateServerTask(final long now) {
 
         this.lock.lock();
 
@@ -110,7 +114,7 @@ public final class ServerContainer implements Closeable {
 
                 this.close();
                 this.connectionsTracker.reset();
-                this.instantiateServers(this.applicationProperties, this.squashingLogger, this.connectionsTracker, this.filter, this.handler);
+                this.instantiateServers();
                 this.keystoreTimestamp.set(fileTimeMillis);
 
                 this.logger.info("End server regeneration");
@@ -126,15 +130,7 @@ public final class ServerContainer implements Closeable {
     }
 
     ///..
-    private void instantiateServers(
-
-        final ApplicationProperties applicationProperties,
-        final SquashingLogger squashingLogger,
-        final ConnectionsTracker connectionsTracker,
-        final Filter filter,
-        final Handler handler
-
-    ) throws GeneralSecurityException, IOException {
+    private void instantiateServers() throws GeneralSecurityException, IOException {
 
         final SSLContext sslContext = this.createSSLContext(
 
@@ -142,8 +138,24 @@ public final class ServerContainer implements Closeable {
             applicationProperties.getSslKeyStorePassword()
         );
 
-        this.httpServerReference.set(new HttpServer(squashingLogger, connectionsTracker, applicationProperties, sslContext, filter, handler));
-        this.tunnelServerReference.set(new TunnelServer(squashingLogger, connectionsTracker, applicationProperties, sslContext));
+        this.httpServerReference.set(new HttpServer(
+
+            this.squashingLogger,
+            this.connectionsTracker,
+            this.applicationProperties,
+            sslContext,
+            this.observabilityService,
+            this.filter,
+            this.handler
+        ));
+
+        this.tunnelServerReference.set(new TunnelServer(
+
+            this.squashingLogger,
+            this.connectionsTracker,
+            this.applicationProperties,
+            sslContext
+        ));
     }
 
     ///..

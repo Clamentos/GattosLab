@@ -10,7 +10,6 @@ import io.github.clamentos.gattoslab.server.Server;
 import io.github.clamentos.gattoslab.server.components.Acceptor;
 import io.github.clamentos.gattoslab.server.components.connection.Connection;
 import io.github.clamentos.gattoslab.server.components.connection.ConnectionsTracker;
-import io.github.clamentos.gattoslab.server.components.connection.ProxyConnection;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
@@ -23,6 +22,7 @@ import java.util.Set;
 ///..
 import javax.net.ServerSocketFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocket;
 
 ///
 public final class TunnelServer extends Server {
@@ -85,25 +85,27 @@ public final class TunnelServer extends Server {
         if(connection == null) return;
 
         final int lingerAmount = (int)ApplicationProperties.SOCKET_LINGER_DURATION.toSeconds();
-        final ProxyConnection[] proxyConnection = new ProxyConnection[1];
-
         Thread tcpTransmitter = null;
 
-        try {
+        try(final Socket proxyConnection = new Socket(destination.getA(), destination.getB())) {
 
-            client.setSoLinger(lingerAmount > 0, lingerAmount);
+            final boolean doLinger = lingerAmount > 0;
+
+            client.setSoLinger(doLinger, lingerAmount);
             client.setTcpNoDelay(ApplicationProperties.SOCKET_TCP_NO_DELAY);
             client.setSoTimeout(keepAliveDuration);
 
-            proxyConnection[0] = super.connectionsTracker.getPooledTcpConnection(destination, keepAliveDuration);
+            proxyConnection.setSoLinger(doLinger, lingerAmount);
+            proxyConnection.setTcpNoDelay(ApplicationProperties.SOCKET_TCP_NO_DELAY);
+            proxyConnection.setSoTimeout(keepAliveDuration);
 
             tcpTransmitter = GenericUtils.spawnVirtualThread(
 
                 "gattos-lab-tcp-transmitter",
-                () -> this.handleTunnelTransmit(connection, proxyConnection[0])
+                () -> this.handleTunnelTransmit(connection, proxyConnection)
             );
 
-            client.getInputStream().transferTo(proxyConnection[0].getWriter());
+            client.getInputStream().transferTo(proxyConnection.getOutputStream());
         }
 
         catch(final IOException | RuntimeException exc) {
@@ -126,16 +128,14 @@ public final class TunnelServer extends Server {
             Thread.currentThread().interrupt();
             super.logger.error("Interrupted while joining, force quitting");
         }
-
-        proxyConnection[0].release();
     }
 
     ///..
-    private void handleTunnelTransmit(final Connection client, final ProxyConnection proxyConnection) {
+    private void handleTunnelTransmit(final Connection client, final Socket proxyConnection) {
 
         try {
 
-            proxyConnection.getReader().transferTo(client.getSocket().getOutputStream(), Long.MAX_VALUE);
+            proxyConnection.getInputStream().transferTo(client.getSocket().getOutputStream());
         }
 
         catch(final IOException | RuntimeException exc) {
@@ -154,7 +154,6 @@ public final class TunnelServer extends Server {
 
             final Pair<String, Integer> listeningAddress = proxy.getListeningAddress();
             final Pair<String, Integer> destinationAddress = proxy.getDestinationAddress();
-
             final String listening = listeningAddress.getA();
             final int listeningPort = listeningAddress.getB();
             final boolean isSsl = listeningPort == 443 || listeningPort == 8443;
@@ -168,6 +167,18 @@ public final class TunnelServer extends Server {
                 ApplicationProperties.SERVER_SOCKET_ACCEPT_QUEUE_SIZE,
                 InetAddress.ofLiteral(listening)
             );
+
+            if(serverSocket instanceof final SSLServerSocket casted) {
+
+                casted.setEnabledProtocols(new String[] {"TLSv1.3"});
+
+                casted.setEnabledCipherSuites(new String[] {
+
+                    "TLS_AES_256_GCM_SHA384",
+                    "TLS_AES_128_GCM_SHA256",
+                    "TLS_CHACHA20_POLY1305_SHA256"
+                });
+            }
 
             final Thread acceptorThread = GenericUtils.spawnVirtualThread(
 

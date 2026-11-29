@@ -3,18 +3,21 @@ package io.github.clamentos.gattoslab.observability.metrics.entities;
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
-import io.github.clamentos.gattoslab.datastructures.addresses.IpAddress;
 import io.github.clamentos.gattoslab.datastructures.interfaces.Entity;
 import io.github.clamentos.gattoslab.datastructures.interfaces.Resettable;
+import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
 import java.io.IOException;
+import java.net.InetAddress;
 
 ///..
+import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.Setter;
 
 ///
+@AllArgsConstructor 
 @Getter
 @Setter
 
@@ -30,7 +33,7 @@ public final class RequestMetricsEntity implements Resettable, Entity {
     private boolean isUnknown;
     private short httpStatus;
     private boolean isUriBad;
-    private IpAddress remoteIpAddress;
+    private InetAddress remoteIpAddress;
 
     ///..
     @Override
@@ -62,8 +65,7 @@ public final class RequestMetricsEntity implements Resettable, Entity {
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
         writer.write(Boolean.toString(this.isUriBad));
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
-
-        if(this.remoteIpAddress != null) this.remoteIpAddress.stream(writer);
+        GenericUtils.stream(this.remoteIpAddress, writer);
     }
 
     ///

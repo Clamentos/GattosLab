@@ -3,17 +3,16 @@ package io.github.clamentos.gattoslab.server.http.exchange;
 ///
 import io.github.clamentos.gattoslab.observability.ObservabilityService;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
+import io.github.clamentos.gattoslab.server.components.SocketReader;
+import io.github.clamentos.gattoslab.server.http.exchange.components.ChunkedResponseBodyCallback;
 import io.github.clamentos.gattoslab.server.http.exchange.components.HttpExchange;
 import io.github.clamentos.gattoslab.server.http.exchange.components.HttpHeader;
 import io.github.clamentos.gattoslab.server.http.exchange.components.HttpStatus;
 import io.github.clamentos.gattoslab.server.http.exchange.components.MimeType;
-import io.github.clamentos.gattoslab.server.http.exchange.components.body.ChunkedResponseBodyCallback;
-import io.github.clamentos.gattoslab.server.http.exchange.components.body.ResponseBodyCallback;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
 import java.io.IOException;
-import java.util.List;
 import java.util.Map;
 
 ///
@@ -87,13 +86,13 @@ public abstract class Responder {
 
         final HttpExchange exchange,
         final CharSequence responseLine,
-        final List<CharSequence> headers,
-        final ResponseBodyCallback body
+        final Map<HttpHeader, String> headers,
+        final SocketReader proxyReader
     ) {
 
         try {
 
-            exchange.respondForProxy(responseLine, headers, body);
+            exchange.respondForProxy(responseLine, headers, proxyReader);
             this.observabilityService.requestEnded(exchange);
         }
 

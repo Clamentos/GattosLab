@@ -36,6 +36,8 @@ public final class ApplicationProperties {
 
     ///
     public static final char ILLEGAL_CHAR_REPLACEMENT = '\u0000';
+    public static final char NEW_LINE_REPLACEMENT = '\u0001';
+    public static final char CARRIAGE_RETURN_REPLACEMENT = '\u0002';
     public static final char FIELD_SEPARATOR = '|';
     public static final char ARRAY_SEPARATOR = ',';
     public static final char LOG_SQUASH_COUNTS_CHAR = '#';
@@ -57,50 +59,78 @@ public final class ApplicationProperties {
     public static final Duration CONNECTIONS_TRACKER_SHUTDOWN_TIMEOUT = Duration.ofSeconds(2);
     public static final Duration LOGGER_SHUTDOWN_TIMEOUT = Duration.ofSeconds(2);
     public static final Duration SCHEDULER_SHUTDOWN_TIMEOUT = Duration.ofSeconds(4);
-    public static final Duration CORS_DURATION = Duration.ofDays(1);
-    public static final Duration STATIC_PAGES_CACHE_DURATION = Duration.ofDays(7);
-    public static final Duration RATE_LIMIT_BLOCK_DURATION = Duration.ofMinutes(1);
-    public static final Duration SESSION_DURATION = Duration.ofHours(1);
-    public static final Duration LOGIN_FAILURE_PAUSE_DURATION = Duration.ofMillis(500);
-    public static final Duration HTTP_SERVER_KEEP_ALIVE_DURATION = Duration.ofMinutes(2);
+
+    ///..
     public static final Duration LOG_SIPHON_DRAIN_TASK_POLL_PERIOD = Duration.ofSeconds(5);
     public static final Duration SCHEDULER_POLL_PERIOD = Duration.ofMillis(100);
     public static final Duration SOCKET_SWEEPER_POLL_PERIOD = Duration.ofSeconds(5);
+
+    ///..
     public static final Duration SOCKET_LINGER_DURATION = Duration.ofSeconds(1);
+    public static final Duration HTTP_SERVER_KEEP_ALIVE_DURATION = Duration.ofMinutes(2);
     public static final Duration HTTP_SERVER_PRELIMINARY_READ_TIMEOUT = Duration.ofSeconds(2);
     public static final Duration PROXY_CONNECTION_POOL_AQUIRE_TIMEOUT = Duration.ofSeconds(20);
+
+    ///..
+    public static final Duration RATE_LIMIT_BLOCK_DURATION = Duration.ofMinutes(1);
+    public static final Duration SESSION_DURATION = Duration.ofHours(1);
+    public static final Duration LOGIN_FAILURE_PAUSE_DURATION = Duration.ofMillis(500);
+
+    ///..
     public static final String SESSION_COOKIE_NAME = "GattosLabSessionId=";
-    public static final String UNKNOWN_LOGGER_PLACEHOLDER = "UNKNOWN_LOGGER";
-    public static final String UNKNOWN_METHOD_PLACEHOLDER = "UNKNOWN_METHOD";
     public static final String HOMEPAGE_PATH = "/index.html";
     public static final String LOGIN_PATH = "/login.html";
+
+    ///..
+    public static final String UNKNOWN_LOGGER_PLACEHOLDER = "UNKNOWN_LOGGER";
+    public static final String UNKNOWN_METHOD_PLACEHOLDER = "UNKNOWN_METHOD";
     public static final String EXCHANGE_LOG_REDACTED_VALUE = "<redacted>";
+
+    ///..
     public static final Path LOGS_FILE_PATH_TEMPLATE = Path.of("./observability/logs/logs.log");
     public static final Path REQUEST_METRICS_FILE_PATH_TEMPLATE = Path.of("./observability/request/request_metrics.log");
     public static final Path SYSTEM_METRICS_FILE_PATH_TEMPLATE = Path.of("./observability/system/system_metrics.log");
+
+    ///..
     public static final Path PID_FILE_PATH = Path.of("./pid.txt");
     public static final Path PROPERTIES_PATH = Path.of("./properties");
     public static final Path IPV4_BLOCKLIST_PATH = Path.of("./observability/blocklist/ipv4s.txt");
     public static final Path IPV6_BLOCKLIST_PATH = Path.of("./observability/blocklist/ipv6s.txt");
-    public static final int SERVER_SOCKET_ACCEPT_QUEUE_SIZE = 1024;
-    public static final int MAX_CLIENT_SOCKETS = 8192;
-    public static final int MAX_SOCKETS_PER_CLIENT_IP = 128;
+
+    ///..
+    public static final int MAX_OBSERVABILITY_POLL_ATTEMPTS = 1000;
+
+    ///..
     public static final int LOG_SIPHON_CAPACITY = 1024;
     public static final int REQUEST_METRICS_SIPHON_CAPACITY = 4096;
+
+    ///..
     public static final int MAX_SESSIONS = 4;
     public static final int SESSION_ID_SIZE = 40;
     public static final int MAX_OBSERVABILITY_CHART_LENGTH = 8192;
+
+    ///..
+    public static final int SERVER_SOCKET_ACCEPT_QUEUE_SIZE = 1024;
+    public static final int MAX_CLIENT_SOCKETS = 8192;
+    public static final int MAX_SOCKETS_PER_CLIENT_IP = 128;
+
+    ///..
     public static final int DEFAULT_STREAM_WRITER_BUFFER_SIZE = 8192;
-    public static final int HTTP_SERVER_INPUT_BUFFERS_SIZE = 4096;
-    public static final int HTTP_SERVER_OUTPUT_BUFFERS_SIZE = 65536;
-    public static final int MAX_HTTP_SERVER_REQUEST_SIZE = 65_536;
-    public static final int MAX_HTTP_PROXY_CONNECTION_POOL_SIZE = 16;
-    public static final int MAX_TCP_PROXY_CONNECTION_POOL_SIZE = 64;
-    public static final int HTTP_PROXY_INPUT_BUFFERS_SIZE = 4096;
-    public static final int HTTP_PROXY_OUTPUT_BUFFERS_SIZE = 8192;
-    public static final int MAX_HTTP_PROXY_RESPONSE_SIZE = 262_144;
+    public static final int HTTP_SERVER_INPUT_BUFFER_SIZE = 4096;
+    public static final int HTTP_SERVER_OUTPUT_BUFFER_SIZE = 65536;
+    public static final int HTTP_PROXY_INPUT_BUFFER_SIZE = 4096;
+    public static final int HTTP_PROXY_OUTPUT_BUFFER_SIZE = 8192;
     public static final int TCP_PROXY_IO_BUFFERS_SIZE = 8192;
+
+    ///..
+    public static final int MAX_HTTP_PROXY_CONNECTION_POOL_SIZE = 32;
+
+    ///..
+    public static final int MAX_HTTP_SERVER_REQUEST_SIZE = 65536;
+    public static final int MAX_HTTP_PROXY_RESPONSE_SIZE = 262_144;
     public static final long MAX_TCP_PROXY_RESPONSE_SIZE = 100_000_000_000L;
+
+    ///..
     public static final boolean SOCKET_TCP_NO_DELAY = true;
 
     ///..
@@ -128,20 +158,22 @@ public final class ApplicationProperties {
         HttpHeader.CACHE_CONTROL, "no-cache",
         HttpHeader.CONTENT_SECURITY_POLICY, "require-trusted-types-for 'script'",
         HttpHeader.X_FRAME_OPTIONS, "SAMEORIGIN",
-        HttpHeader.STRICT_TRANSPORT_SECURITY, "max-age=63072000; includeSubDomains"
+        HttpHeader.STRICT_TRANSPORT_SECURITY, "max-age=63072000; includeSubDomains",
+        HttpHeader.X_CONTENT_TYPE_OPTIONS, "nosniff"
     );
 
     public static final Map<HttpHeader, String> GZIP_CACHE_HEADERS = Map.of(
 
         HttpHeader.CONTENT_ENCODING, "gzip",
-        HttpHeader.CACHE_CONTROL, "max-age=" + STATIC_PAGES_CACHE_DURATION.toSeconds() + ", public"
+        HttpHeader.CACHE_CONTROL, "max-age=" + Duration.ofDays(7) + ", public"
     );
 
     public static final Map<HttpHeader, String> CORS_HEADERS = Map.of(
 
-        HttpHeader.ACCESS_CONTROL_ALLOW_METHODS, GenericUtils.concatenateAsCsv(Arrays.stream(HttpMethod.values()).toList()),
+        HttpHeader.ACCESS_CONTROL_ALLOW_METHODS, Arrays.stream(HttpMethod.values()).map(HttpMethod::name).collect(Collectors.joining(", ")),
         HttpHeader.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true",
-        HttpHeader.ACCESS_CONTROL_MAX_AGE, Long.toString(ApplicationProperties.CORS_DURATION.toSeconds())
+        HttpHeader.ACCESS_CONTROL_MAX_AGE, Long.toString(Duration.ofDays(1).toSeconds()),
+        HttpHeader.VARY, "Origin"
     );
 
     ///.
@@ -158,7 +190,7 @@ public final class ApplicationProperties {
     private final Map<String, Integer> dashboardServers;
     private final Path dashboardResourcesPath;
     private final Set<String> dashboardAllowedOrigins;
-    private final String loginPassword;
+    private final String loginPasswordHash;
     private final String cookieProperties;
     private final Duration observabilityRetention;
 
@@ -194,7 +226,7 @@ public final class ApplicationProperties {
         this.dashboardServers = this.parseServers(this.resolveProperty(properties, "dashboardServers", String.class, false));
         this.dashboardResourcesPath = Path.of(this.resolveProperty(properties, "dashboardResourcesPath", String.class, false));
         this.dashboardAllowedOrigins = this.parseSet(this.resolveProperty(properties, "dashboardAllowedOrigins", String.class, false));
-        this.loginPassword = this.resolveProperty(properties, "loginPassword", String.class, false);
+        this.loginPasswordHash = this.resolveProperty(properties, "loginPasswordHash", String.class, false);
         this.cookieProperties = this.resolveProperty(properties, "cookieProperties", String.class, false);
 
         final int observabilityRetentionDays = this.resolveProperty(properties, "observabilityRetentionDays", Integer.class, false);
@@ -223,8 +255,7 @@ public final class ApplicationProperties {
 
         String propertyValue = properties.getProperty(propertyName);
 
-        if(propertyValue == null) throw new IllegalArgumentException("The property '" + propertyName + "' must be defined");
-        if(!isEmptyAllowed && propertyValue.isEmpty()) throw new IllegalArgumentException("The property '" + propertyName + "' cannot be empty");
+        this.validateProperty(propertyValue, propertyName, isEmptyAllowed);
         if(propertyValue.isEmpty()) return this.cast(null, clazz, true);
 
         if(propertyValue.charAt(0) == '$') {
@@ -232,11 +263,18 @@ public final class ApplicationProperties {
             final String envName = propertyValue.substring(1);
             propertyValue = System.getenv(envName);
 
-            if(propertyValue == null) throw new IllegalArgumentException("The property '" + propertyName + "' must be defined");
-            if(!isEmptyAllowed && propertyValue.isEmpty()) throw new IllegalArgumentException("The property '" + propertyName + "' cannot be empty");
+            this.validateProperty(propertyValue, propertyName, isEmptyAllowed);
         }
 
         return this.cast(propertyValue, clazz, false);
+    }
+
+    ///..
+    private void validateProperty(final String propertyValue, final String propertyName, final boolean isEmptyAllowed)
+    throws IllegalArgumentException {
+
+        if(propertyValue == null) throw new IllegalArgumentException("The property '" + propertyName + "' must be defined");
+        if(!isEmptyAllowed && propertyValue.isEmpty()) throw new IllegalArgumentException("The property '" + propertyName + "' cannot be empty");
     }
 
     ///..
@@ -344,7 +382,7 @@ public final class ApplicationProperties {
         for(int i = 0; i < length; i++) {
 
             final List<String> components = GenericUtils.fastSplit(splits.get(i), FIELD_SEPARATOR);
-            if(components.size() != 2) throw new IllegalArgumentException("Site resources must be composed of domain and path pairs");
+            if(components.size() != 2) throw new IllegalArgumentException("Site resources must be composed of domain and paths pairs");
 
             map.computeIfAbsent(Path.of(components.get(0)), _ -> new HashSet<>()).add(components.get(1));
         }

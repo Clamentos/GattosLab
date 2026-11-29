@@ -130,7 +130,7 @@ public final class SystemMetricsService implements Closeable {
     }
 
     ///..
-    public SystemMetricsEntity sample() {
+    public SystemMetricsEntity sample(final long now) {
 
         final long sampleCounterValue = this.sampleCounter.get();
 
@@ -149,19 +149,16 @@ public final class SystemMetricsService implements Closeable {
                 this.logger.error("Could not get filesystem usage", exc);
             }
 
-            final Pair<Integer, Integer> tcpPoolMetrics = this.connectionsTracker.getTcpPoolMetrics();
             final Pair<Integer, Integer> httpPoolMetrics = this.connectionsTracker.getHttpPoolMetrics();
 
             return new SystemMetricsEntity(
 
-                System.currentTimeMillis(),
+                now,
                 this.threadMXBean.getThreadCount(),
                 this.classLoadingMXBean.getLoadedClassCount(),
                 this.connectionsTracker.getConnectionCount(),
                 this.connectionsTracker.getConnectionOpenedEventCount(),
                 this.connectionsTracker.getConnectionClosedEventCount(),
-                tcpPoolMetrics.getA(),
-                tcpPoolMetrics.getB(),
                 httpPoolMetrics.getA(),
                 httpPoolMetrics.getB(),
                 this.fileReads.getAndSet(0),

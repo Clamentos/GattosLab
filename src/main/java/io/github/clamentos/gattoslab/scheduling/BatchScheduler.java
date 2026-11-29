@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 ///
 public final class BatchScheduler implements Closeable {
@@ -44,7 +45,7 @@ public final class BatchScheduler implements Closeable {
     }
 
     ///
-    public long schedule(final Runnable task, final String name, final String simpleCron) {
+    public long schedule(final Consumer<Long> task, final String name, final String simpleCron) {
 
         final SimpleCron cron = new SimpleCron(this.cronLogger, simpleCron, task, name);
         final long period = cron.getPeriod();
