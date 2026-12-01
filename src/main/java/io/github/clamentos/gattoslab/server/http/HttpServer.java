@@ -2,6 +2,7 @@ package io.github.clamentos.gattoslab.server.http;
 
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
+import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
 import io.github.clamentos.gattoslab.exceptions.MalformedExchangeException;
 import io.github.clamentos.gattoslab.exceptions.ReadTooBigException;
@@ -157,12 +158,12 @@ public final class HttpServer extends Server {
             );
 
             writer = new StreamWriter(client.getOutputStream(), ApplicationProperties.HTTP_SERVER_OUTPUT_BUFFER_SIZE);
-            CharSequence firstLine;
+            final MutableString lineBuffer = new MutableString(256);
 
-            while(connection.isValid() && (firstLine = reader.readLine()) != null) {
+            while(connection.isValid() && reader.readLine(lineBuffer)) {
 
                 this.observabilityService.requestStarted();
-                final HttpExchange exchange = this.parseRequest(remoteAddress, reader, writer, firstLine);
+                final HttpExchange exchange = this.parseRequest(remoteAddress, reader, writer, lineBuffer);
 
                 if(connection.getAge() <= 1) exchange.flagForClose();
                 if(this.filter.filter(exchange, isDashboard)) this.handler.handle(exchange);
@@ -203,11 +204,11 @@ public final class HttpServer extends Server {
         final InetAddress rawRemoteIpAddress,
         final SocketReader reader,
         final StreamWriter writer,
-        final CharSequence firstLine
+        final MutableString lineBuffer
 
     ) throws IOException {
 
-        final List<String> firstLineSplits = GenericUtils.fastSplit(firstLine, ' ');
+        final List<String> firstLineSplits = GenericUtils.fastSplit(lineBuffer, ' ');
 
         if(firstLineSplits.size() != 3) throw new MalformedExchangeException("Bad first line", GenericUtils.RESPONSE_FOR_MALFORMED);
         if(!"HTTP/1.1".equals(firstLineSplits.get(2))) throw new MalformedExchangeException("Protocol not HTTP/1.1", RESPONSE_FOR_BAD_PROTOCOL);
@@ -216,11 +217,10 @@ public final class HttpServer extends Server {
         if(uri.isEmpty() || uri.charAt(0) != '/') throw new MalformedExchangeException("URI must start with /", GenericUtils.RESPONSE_FOR_MALFORMED);
 
         final Map<HttpHeader, String> headers = new EnumMap<>(HttpHeader.class);
-        CharSequence line;
 
-        while((line = reader.readLine()) != null && !line.isEmpty()) {
+        while(reader.readLine(lineBuffer) && !lineBuffer.isEmpty()) {
 
-            final String[] headerSplits = GenericUtils.splitHeader(line);
+            final String[] headerSplits = GenericUtils.splitHeader(lineBuffer);
             final HttpHeader header = HttpHeader.decode(headerSplits[0]);
 
             if(header != null) headers.put(header, headerSplits[1]);

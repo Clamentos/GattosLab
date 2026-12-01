@@ -24,7 +24,7 @@ public final class CrawlAggregationEntity implements Streamable {
     ///
     private final String domain;
     private final String uri;
-    private final Set<String> statuses;
+    private final Set<Short> statuses;
 
     ///..
     private long lastCalled;
@@ -53,7 +53,7 @@ public final class CrawlAggregationEntity implements Streamable {
 
         int remaining = statuses.size() - 1;
 
-        for(final String status : this.statuses) {
+        for(final Short status : this.statuses) {
 
             writer.write(status);
             if(remaining-- > 0) writer.write(ApplicationProperties.ARRAY_SEPARATOR);

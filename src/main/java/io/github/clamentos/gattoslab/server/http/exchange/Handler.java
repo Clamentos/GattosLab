@@ -3,6 +3,7 @@ package io.github.clamentos.gattoslab.server.http.exchange;
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.configuration.components.HttpProxy;
+import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
 import io.github.clamentos.gattoslab.exceptions.MalformedExchangeException;
@@ -23,8 +24,8 @@ import io.github.clamentos.gattoslab.server.http.exchange.components.resources.R
 import io.github.clamentos.gattoslab.server.http.exchange.components.resources.StaticResource;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
-import java.io.FileNotFoundException;
 ///..
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -142,20 +143,18 @@ public final class Handler extends Responder {
 
             requestSent = true;
 
-            final CharSequence responseLine = proxyReader.readLine();
+            final MutableString lineBuffer = new MutableString(256);
             final Map<HttpHeader, String> responseHeaders = new EnumMap<>(HttpHeader.class);
 
-            CharSequence line;
+            while(proxyReader.readLine(lineBuffer) && !lineBuffer.isEmpty()) {
 
-            while((line = proxyReader.readLine()) != null && !line.isEmpty()) {
-
-                final String[] headerSplits = GenericUtils.splitHeader(line);
+                final String[] headerSplits = GenericUtils.splitHeader(lineBuffer);
                 final HttpHeader header = HttpHeader.decode(headerSplits[0]);
 
                 if(header != null) responseHeaders.put(header, headerSplits[1]);
             }
 
-            super.respondForProxy(exchange, responseLine, responseHeaders, proxyReader);
+            super.respondForProxy(exchange, lineBuffer, responseHeaders, proxyReader);
         }
 
         catch(final IOException exc) {

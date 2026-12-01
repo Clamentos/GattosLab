@@ -15,6 +15,10 @@ import java.io.OutputStream;
 public final class SocketReader {
 
     ///
+    static final long HEX_MULT_MIN = Long.MIN_VALUE + 1 / 16;
+    static final long HEX_LIMIT = (HEX_MULT_MIN << 4) - Long.MIN_VALUE + 1;
+
+    ///.
     private final byte[] buffer;
     private final InputStream inputStream;
 
@@ -40,14 +44,14 @@ public final class SocketReader {
     }
 
     ///
-    public CharSequence readLine() throws IOException {
+    public boolean readLine(final MutableString mutableString) throws IOException {
 
-        final MutableString mutableString = new MutableString(128);
         boolean crFound = false;
+        mutableString.clear();
 
         while(true) {
 
-            if(this.usableBytes == 0 && !this.fill()) return null;
+            if(this.usableBytes == 0 && !this.fill()) return false;
 
             while(this.usableBytes > 0) {
 
@@ -62,7 +66,7 @@ public final class SocketReader {
                 else if(currentByte == '\n' && crFound) {
 
                     mutableString.deleteLastCharUnsafe();
-                    return mutableString;
+                    return true;
                 }
 
                 mutableString.append(currentByte);
@@ -90,21 +94,29 @@ public final class SocketReader {
     ///..
     public void transferToChunked(final StreamWriter writer) throws IOException {
 
+        final MutableString lineBuffer = new MutableString(256);
+
         while(true) {
 
-            final CharSequence chunkSizeLine = this.readLine();
+            final boolean isEof = this.readLine(lineBuffer);
 
-            writer.write(chunkSizeLine);
+            writer.write(lineBuffer);
             writer.write(GenericUtils.NEW_LINE_BYTES);
 
-            if(chunkSizeLine == null) throw new IOException("Unexpected EOF");
+            if(isEof) throw new IOException("Unexpected EOF");
+            final char firstChar = lineBuffer.charAt(0);
 
-            final long chunkSize = Long.parseLong(chunkSizeLine.toString());
+            if(!Character.isDigit(firstChar) && (firstChar < 65 || firstChar > 70) && (firstChar < 97 || firstChar > 102)) {
+
+                throw new IOException("Illegal chunk size");
+            }
+
+            final long chunkSize = this.parseChunkSize(lineBuffer);
             if(chunkSize > Integer.MAX_VALUE) throw new IOException("Chunk too big");
 
             if(chunkSize == 0) {
 
-                this.readLine();
+                this.readLine(lineBuffer);
                 writer.write(GenericUtils.NEW_LINE_BYTES);
 
                 break;
@@ -156,6 +168,26 @@ public final class SocketReader {
         this.usableBytes -= length;
 
         return length;
+    }
+
+    ///..
+    public long parseChunkSize(final CharSequence charSequence) throws NumberFormatException {
+
+        final int len = charSequence.length();
+
+        int i = 0;
+        long digit = Character.digit(charSequence.charAt(i++), 16);
+
+        long result = -(digit & 0xFF);
+        boolean inRange = true;
+
+        while(i < len && (digit = Character.digit(charSequence.charAt(i++), 16)) >= 0 && (inRange = result > HEX_MULT_MIN || result == HEX_MULT_MIN && digit <= HEX_LIMIT)) {
+    
+            result = (result << 4) - digit;
+        }
+
+        if(inRange && i == len)  return -result;
+        throw new NumberFormatException("Could not parse as hex '" + charSequence + "'");
     }
 
     ///

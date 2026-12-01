@@ -29,6 +29,8 @@ import io.github.clamentos.gattoslab.utils.GenericUtils;
 ///..
 import java.io.Closeable;
 import java.io.IOException;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -83,11 +85,9 @@ public final class ObservabilityService implements Closeable {
         this.requestMetricsDirectory = new ObservabilityDirectory<>(fileLogger, ApplicationProperties.REQUEST_METRICS_FILE_PATH_TEMPLATE);
         this.systemMetricsDirectory = new ObservabilityDirectory<>(fileLogger, ApplicationProperties.SYSTEM_METRICS_FILE_PATH_TEMPLATE);
 
-        final Class<RequestMetricsEntity> type = RequestMetricsEntity.class;
-
         this.primarySiphon = new Siphon<>(
 
-            type,
+            RequestMetricsEntity.class,
             ApplicationProperties.REQUEST_METRICS_SIPHON_CAPACITY,
             RequestMetricsEntity::new,
             this::drainSiphonTask
@@ -95,7 +95,7 @@ public final class ObservabilityService implements Closeable {
 
         this.secondarySiphon = new Siphon<>(
 
-            type,
+            RequestMetricsEntity.class,
             ApplicationProperties.REQUEST_METRICS_SIPHON_CAPACITY,
             RequestMetricsEntity::new,
             this::drainSiphonTask
@@ -203,7 +203,7 @@ public final class ObservabilityService implements Closeable {
 
         if(bucketSize <= 0) throw new IllegalArgumentException("Filter field 'bucketSize' must be > 0");
 
-        final List<String> requests = this.observabilityDatabase.readRequests(startTimestamp, endTimestamp, "", "", "", "", "");
+        final List<RequestMetricsEntity> requests = this.observabilityDatabase.readRequests(startTimestamp, endTimestamp, "", "", "", "", "");
         final int length = requests.size();
 
         final Map<Long, Map<String, RequestMetricsAggregationEntity>> aggregationMap = new HashMap<>();
@@ -211,9 +211,9 @@ public final class ObservabilityService implements Closeable {
 
         for(int i = 0; i < length; i++) {
 
-            final List<String> splits = GenericUtils.fastSplit(requests.get(i), ApplicationProperties.FIELD_SEPARATOR);
-            final long bucket = (Long.parseLong(splits.get(0)) / bucketSize) * bucketSize;
-            final String status = HttpStatus.decode(Integer.parseInt(splits.get(6))).toString();
+            final RequestMetricsEntity entity = requests.get(i);
+            final long bucket = (entity.getTimestamp() / bucketSize) * bucketSize;
+            final String status = HttpStatus.decode(entity.getHttpStatus()).toString();
 
             final RequestMetricsAggregationEntity aggregation = aggregationMap
 
@@ -222,7 +222,7 @@ public final class ObservabilityService implements Closeable {
             ;
 
             aggregation.setCount(aggregation.getCount() + 1);
-            aggregation.setLatencySum(aggregation.getLatencySum() + Long.parseLong(splits.get(1)));
+            aggregation.setLatencySum(aggregation.getLatencySum() + entity.getLatency());
             allStatuses.add(status);
         }
 
@@ -448,7 +448,7 @@ public final class ObservabilityService implements Closeable {
 
         final List<String> filter = this.validateAndExtractFilter(exchange, 7);
 
-        final List<String> requests = this.observabilityDatabase.readRequests(
+        final List<RequestMetricsEntity> requests = this.observabilityDatabase.readRequests(
 
             Long.parseLong(filter.get(0)),
             Long.parseLong(filter.get(1)),
@@ -463,22 +463,22 @@ public final class ObservabilityService implements Closeable {
 
         final Map<String, CrawlAggregationEntity> crawlAggregation = new HashMap<>();
         final Map<String, UserAgentAggregationEntity> userAgentAggregation = new HashMap<>();
-        final Map<String, RemoteIpAddressAggregationEntity> remoteIpAddressAggregation = new HashMap<>();
+        final Map<InetAddress, RemoteIpAddressAggregationEntity> remoteIpAddressAggregation = new HashMap<>();
 
         for(int i = 0; i < length; i++) {
 
-            final List<String> splits = GenericUtils.fastSplit(requests.get(i), ApplicationProperties.FIELD_SEPARATOR);
+            final RequestMetricsEntity entity = requests.get(i);
 
-            final String uri = splits.get(3);
-            final String userAgent = splits.get(4);
-            final String remoteAddress = splits.get(8);
-            final long timestamp = Long.parseLong(splits.get(0));
+            final String uri = entity.getUri();
+            final String userAgent = entity.getUserAgent();
+            final InetAddress remoteAddress = entity.getRemoteIpAddress();
+            final long timestamp = entity.getTimestamp();
 
-            final CrawlAggregationEntity crawl = crawlAggregation.computeIfAbsent(uri, _ -> new CrawlAggregationEntity(splits.get(2), uri));
+            final CrawlAggregationEntity crawl = crawlAggregation.computeIfAbsent(uri, _ -> new CrawlAggregationEntity(entity.getDomain(), uri));
 
             if(timestamp > crawl.getLastCalled()) crawl.setLastCalled(timestamp);
             crawl.setNumberOfCalls(crawl.getNumberOfCalls() + 1);
-            crawl.getStatuses().add(splits.get(6));
+            crawl.getStatuses().add(entity.getHttpStatus());
 
             final UserAgentAggregationEntity agent = userAgentAggregation.computeIfAbsent(userAgent, _ -> new UserAgentAggregationEntity(userAgent));
 
@@ -688,7 +688,7 @@ public final class ObservabilityService implements Closeable {
             final Set<String> ipv4s = new HashSet<>();
             final Set<String> ipv6s = new HashSet<>();
 
-            final List<String> requests = observabilityDatabase.readRequests(
+            final List<RequestMetricsEntity> requests = observabilityDatabase.readRequests(
 
                 GenericUtils.MIN_ISO_DATE_TIMESTAMP,
                 GenericUtils.MAX_ISO_DATE_TIMESTAMP,
@@ -699,13 +699,13 @@ public final class ObservabilityService implements Closeable {
 
             for(int i = 0; i < length; i++) {
 
-                final List<String> splits = GenericUtils.fastSplit(requests.get(i), ApplicationProperties.FIELD_SEPARATOR);
-                final String ipAddress = splits.get(8);
+                final RequestMetricsEntity entity = requests.get(i);
+                final InetAddress ipAddress = entity.getRemoteIpAddress();
 
-                if("true".equals(splits.get(7)) && !ipAddress.isEmpty()) {
+                if(entity.isUriBad() && ipAddress != null) {
 
-                    if(ipAddress.contains(".")) ipv4s.add(ipAddress);
-                    else ipv6s.add(ipAddress);
+                    if(ipAddress instanceof Inet4Address) ipv4s.add(ipAddress.toString());
+                    else ipv6s.add(ipAddress.toString());
                 }
             }
 

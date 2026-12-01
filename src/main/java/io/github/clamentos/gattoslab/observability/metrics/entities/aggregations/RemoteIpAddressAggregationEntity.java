@@ -4,9 +4,11 @@ package io.github.clamentos.gattoslab.observability.metrics.entities.aggregation
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
 import io.github.clamentos.gattoslab.datastructures.interfaces.Streamable;
+import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
 import java.io.IOException;
+import java.net.InetAddress;
 
 ///..
 import lombok.Getter;
@@ -20,14 +22,14 @@ import lombok.Setter;
 public final class RemoteIpAddressAggregationEntity implements Streamable {
 
     ///
-    private final String remoteIpAddress;
+    private final InetAddress remoteIpAddress;
 
     ///..
     private long lastSeen;
     private int numberOfCalls;
 
     ///
-    public RemoteIpAddressAggregationEntity(final String remoteIpAddress) {
+    public RemoteIpAddressAggregationEntity(final InetAddress remoteIpAddress) {
 
         this.remoteIpAddress = remoteIpAddress;
     }
@@ -36,7 +38,7 @@ public final class RemoteIpAddressAggregationEntity implements Streamable {
     @Override
     public void stream(final StreamWriter writer) throws IOException {
 
-        writer.write(String.valueOf(this.remoteIpAddress));
+        GenericUtils.stream(this.remoteIpAddress, writer);
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
         writer.write(Integer.toString(this.numberOfCalls));
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
