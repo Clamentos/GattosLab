@@ -1,4 +1,4 @@
-package io.github.clamentos.gattoslab.server.http.exchange.components;
+package io.github.clamentos.gattoslab.server.http.handling.components;
 
 ///
 import java.nio.charset.StandardCharsets;
@@ -86,7 +86,7 @@ public enum HttpHeader {
 
         e -> {
 
-            if(e.getResponseValue() == null) return null;
+            if(e.getResponseValue() == null) return e.name().toLowerCase(Locale.US).replace('_', '-');
 
             final String temp = new String(e.getResponseValue(), StandardCharsets.ISO_8859_1).toLowerCase(Locale.US);
             return temp.substring(0, temp.length() - 2);

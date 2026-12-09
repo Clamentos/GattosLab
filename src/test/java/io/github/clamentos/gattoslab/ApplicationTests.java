@@ -1,584 +1,376 @@
-/*package io.github.clamentos.gattoslab;
+package io.github.clamentos.gattoslab;
 
 ///
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+///..
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
-import io.github.clamentos.gattoslab.exchange.handling.components.Api;
-import io.github.clamentos.gattoslab.exchange.handling.components.StaticResource;
-import io.github.clamentos.gattoslab.http.HttpHeader;
-import io.github.clamentos.gattoslab.http.HttpMethod;
-import io.github.clamentos.gattoslab.http.HttpStatus;
-import io.github.clamentos.gattoslab.security.components.AuthorizationAction;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpMethod;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpStatus;
+import io.github.clamentos.gattoslab.server.http.handling.components.resources.Api;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
-import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpClient.Version;
 import java.net.http.HttpRequest;
-import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
+import java.time.Duration;
 import java.util.Map;
-import java.util.Map.Entry;
-import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.zip.GZIPInputStream;
+import java.util.regex.Pattern;
 
 ///..
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.MethodOrderer;
-import org.junit.jupiter.api.Order;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestMethodOrder;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.api.BeforeAll;
 
 ///
-@TestMethodOrder(value = MethodOrderer.OrderAnnotation.class)
-
-///
-class ApplicationTests {
+public abstract class ApplicationTests {
 
     ///
-    private static final String HOST = "localhost";
-    private static final int PORT = 8080;
-    private static final int TIMEOUT = 5000;
-    private static final String BASE_URI = "http://" + HOST + ":" + PORT;
-    private static final HttpClient httpClient = HttpClient.newBuilder().build();
+    protected static final String HOST = "127.0.0.1";
+    protected static final int SITE_PORT = 18080;
+    protected static final int DASHBOARD_PORT = 18081;
+    protected static final int TIMEOUT_MS = 5000;
+    protected static final String TEST_PASSWORD = "password";
+    protected static final String TEST_HEADERS = "Host: " + HOST + ":" + SITE_PORT + "\r\nUser-Agent: Junit-Tests\r\n\r\n";
+
+    ///..
+    protected static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
+
+        .connectTimeout(Duration.ofSeconds(5))
+        .followRedirects(HttpClient.Redirect.NEVER)
+        .version(Version.HTTP_1_1)
+        .build()
+    ;
+
+    ///.
+    private static final Pattern CHUNKED_REGEX = Pattern.compile("[;\\s]");
 
     ///
-    private HttpResponse<byte[]> exchange(final String path, final HttpMethod httpMethod, final Map<String, String> headers) throws Exception {
+    @BeforeAll
+    static void startApplication() {
 
-        final HttpRequest.Builder request = HttpRequest
+        try {
 
-            .newBuilder()
-            .uri(URI.create(BASE_URI + path))
-            .method(httpMethod.name(), BodyPublishers.noBody())
-        ;
-
-        for(final Entry<String, String> header : headers.entrySet()) {
-
-            request.setHeader(header.getKey(), header.getValue());
+            Application.start();
         }
 
-        return httpClient.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+        catch(final Exception exc) {
+
+            throw new IllegalStateException("Could not start the application under test", exc);
+        }
+
+        waitForReady(SITE_PORT, "GET /index.html HTTP/1.1\r\nHost: " + HOST + ":" + SITE_PORT + "\r\n\r\n");
+        waitForReady(DASHBOARD_PORT, "GET /login.html HTTP/1.1\r\nHost: " + HOST + ":" + DASHBOARD_PORT + "\r\n\r\n");
     }
 
     ///..
-    private byte[] rawRequest(final byte[] requestBytes) throws IOException {
+    @AfterAll
+    static void stopApplication() {
+
+        Application.exposeShutdownHookForTests().run();
+    }
+
+    ///
+    protected static HttpResponse<byte[]> exchange(final int port, final String path, final HttpMethod method, final Map<String, String> headers)
+    throws Exception {
+
+        final HttpRequest.Builder builder = HttpRequest
+
+            .newBuilder()
+            .uri(URI.create("http://" + HOST + ":" + port + path))
+            .method(method.name(), HttpRequest.BodyPublishers.noBody())
+            .timeout(Duration.ofSeconds(10))
+        ;
+
+        builder.setHeader("Host", HOST + ":" + port);
+        builder.setHeader("User-Agent", "Junit-Tests");
+        headers.forEach(builder::setHeader);
+
+        return HTTP_CLIENT.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
+    }
+
+    ///
+    protected static byte[] rawRequest(final int port, final byte[] requestBytes) throws IOException {
 
         try(final Socket socket = new Socket()) {
 
-            socket.connect(new InetSocketAddress(HOST, PORT), TIMEOUT);
-            socket.setSoTimeout(TIMEOUT);
+            socket.connect(new InetSocketAddress(HOST, port), TIMEOUT_MS);
+            socket.setSoTimeout(TIMEOUT_MS);
+            socket.setTcpNoDelay(true);
 
             final OutputStream out = socket.getOutputStream();
 
             out.write(requestBytes);
             out.flush();
 
-            return socket.getInputStream().readAllBytes();
+            return readFullResponse(socket.getInputStream());
         }
     }
 
     ///..
-    private int extractStatusCode(final byte[] response) {
+    protected static byte[] readFullResponse(final InputStream inputStream) throws IOException {
 
-        return Integer.parseInt(GenericUtils.fastSplit(new String(response).split("\r\n")[0], ' ').get(1));
-    }
+        final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
 
-    ///..
-    private void checkResponse(final byte[] response, final HttpStatus httpStatus) {
+        int a = -1;
+        int b = -1;
+        int c = -1;
+        int d = -1;
+        int headerSize = 0;
 
-        Assertions.assertTrue(response.length > 0);
-        Assertions.assertEquals(httpStatus.getCode(), this.extractStatusCode(response));
-    }
+        while(true) {
 
-    ///..
-    private void checkContent(final byte[] received, final String path) throws IOException {
+            final int byteRead = inputStream.read();
+            if(byteRead == -1) break;
 
-        final StaticResource resource = (StaticResource)Application.exposeMappingsForTests().getSite("127.0.0.1:8080", path);
+            buffer.write(byteRead);
+            headerSize++;
 
-        if(resource.getDiskPath() == null) {
+            d = c;
+            c = b;
+            b = a;
+            a = byteRead;
 
-            final byte[] expected = resource.getCompressedContent();
-            Assertions.assertTrue(Arrays.equals(expected, received));
+            if(a == '\n' && b == '\r' && c == '\n' && d == '\r') break;
+            if(headerSize > 65536) throw new IOException("Response headers too large");
         }
 
-        else {
+        final String head = new String(buffer.toByteArray(), 0, headerSize, StandardCharsets.ISO_8859_1).toLowerCase();
+        final int contentLength = parseContentLength(head);
 
-            try(final GZIPInputStream decompressor = new GZIPInputStream(new ByteArrayInputStream(received))) {
+        if(contentLength > 0) readExactly(inputStream, buffer, contentLength);
+        else if(head.contains("transfer-encoding: chunked")) readChunkedBody(inputStream, buffer);
 
-                Assertions.assertTrue(Arrays.equals(
-
-                    Files.newInputStream(resource.getDiskPath()).readAllBytes(),
-                    decompressor.readAllBytes()
-                ));
-            }
-        }
+        return buffer.toByteArray();
     }
 
     ///..
-    private void checkResponsive() throws Exception {
+    protected static int extractStatusCode(final byte[] response) {
 
-        final HttpResponse<?> response = this.exchange("/index.html", HttpMethod.GET, Map.of());
-        Assertions.assertEquals(HttpStatus.OK.getCode(), response.statusCode());
+        final String statusLine = new String(response, 0, Math.min(response.length, 256), StandardCharsets.ISO_8859_1);
+        return Integer.parseInt(statusLine.split(" ")[1]);
     }
 
     ///..
-    private Optional<String> doLogin(final String password, final HttpStatus httpStatus) throws Exception {
+    protected static String login(final String password) throws Exception {
 
-        final HttpResponse<?> response = this.exchange(
+        final HttpResponse<byte[]> response = exchange(
 
+            DASHBOARD_PORT,
             Api.LOGIN.getPath(),
             HttpMethod.POST,
             Map.of("Authorization", password)
         );
 
-        Assertions.assertEquals(httpStatus.getCode(), response.statusCode());
-        return response.headers().firstValue("Set-Cookie");
-    }
+        assertEquals(HttpStatus.OK.getCode(), response.statusCode());
+        assertFalse(response.headers().firstValue("Set-Cookie").isEmpty());
+        checkDefaultHeaders(response);
+        assertEquals("keep-alive", response.headers().firstValue("Connection").orElse(null));
 
-    ///
-    @AfterAll
-    static void runShutdownHook() {
+        assertEquals(
 
-        Application.exposeShutdownHookForTests().run();
-    }
-
-    ///
-    @ParameterizedTest @Order(0)
-    @MethodSource("io.github.clamentos.gattoslab.ArgumentProviders#staticPathsProvider")
-    void testStaticResources(final String path, final AuthorizationAction authorizationAction) throws Exception {
-
-        final HttpResponse<byte[]> response = this.exchange(path, HttpMethod.GET, Map.of());
-
-        Assertions.assertEquals(
-
-            (authorizationAction != AuthorizationAction.ALLOW ? HttpStatus.SEE_OTHER : HttpStatus.OK).getCode(),
-            response.statusCode()
+            "timeout=" + ApplicationProperties.HTTP_SERVER_KEEP_ALIVE_DURATION.toSeconds(),
+            response.headers().firstValue("Keep-Alive").orElse(null)
         );
 
-        final byte[] body = response.body();
+        final String setCookie = response.headers().firstValue("Set-Cookie").get();
+        final String sessionId = extractSessionId(setCookie);
 
-        if(response.statusCode() == HttpStatus.OK.getCode()) this.checkContent(body, path);
-        else Assertions.assertEquals(0, body.length);
+        assertTrue(!sessionId.isEmpty());
+        return sessionId;
     }
 
     ///..
-    @ParameterizedTest @Order(0)
-    @MethodSource("io.github.clamentos.gattoslab.ArgumentProviders#apiPathsProvider")
-    void testApisNonAuthenticated(final String path) throws Exception {
+    protected static String extractSessionId(final String setCookieValue) {
 
-        Assertions.assertEquals(HttpStatus.UNAUTHORIZED.getCode(), this.exchange(path, HttpMethod.GET, Map.of()).statusCode());
+        final int start = setCookieValue.indexOf(ApplicationProperties.SESSION_COOKIE_NAME) + ApplicationProperties.SESSION_COOKIE_NAME.length();
+        final int end = setCookieValue.indexOf(';', start);
+
+        return end == -1 ? setCookieValue.substring(start) : setCookieValue.substring(start, end);
     }
 
     ///..
-    @ParameterizedTest @Order(0)
-    @MethodSource("io.github.clamentos.gattoslab.ArgumentProviders#explicitRequestProvider")
-    void testExplicitRequest(final String firstLine, final HttpStatus httpStatus) throws Exception {
+    protected static Map<String, String> sessionHeaders(final String sessionId) {
 
-        this.checkResponse(this.rawRequest(firstLine.getBytes(StandardCharsets.UTF_8)), httpStatus);
+        return Map.of("Cookie", ApplicationProperties.SESSION_COOKIE_NAME + sessionId);
     }
 
     ///..
-    @ParameterizedTest @Order(0)
-    @MethodSource("io.github.clamentos.gattoslab.ArgumentProviders#hugeLineProvider")
-    void testMalformedHugeFirstLine(final int amount, final HttpStatus httpStatus) throws Exception {
+    protected static void logout(final String sessionId) throws Exception {
 
-        final StringBuilder sb = new StringBuilder("GET /");
+        final HttpResponse<byte[]> response = exchange(DASHBOARD_PORT, Api.LOGOUT.getPath(), HttpMethod.DELETE, sessionHeaders(sessionId));
 
-        sb.repeat('A', amount);
-        sb.append(" HTTP/1.1\r\nUser-Agent: junit-tests\r\n\r\n");
+        assertEquals(HttpStatus.OK.getCode(), response.statusCode());
+        assertEquals("cookies", response.headers().firstValue("Clear-Site-Data").orElse(null));
+        checkDefaultHeaders(response);
+    }
 
-        try {
+    ///..
+    protected static byte[] concat(final byte[]... arrays) {
 
-            this.checkResponse(this.rawRequest(sb.toString().getBytes()), httpStatus);
+        int length = 0;
+
+        for(final byte[] array : arrays) {
+
+            length += array.length;
         }
 
-        catch(final IOException exc) {
+        final byte[] result = new byte[length];
+        int offset = 0;
 
-            if(!exc.getMessage().contains("pipe")) throw exc;
+        for(final byte[] array : arrays) {
+
+            System.arraycopy(array, 0, result, offset, array.length);
+            offset += array.length;
         }
+
+        return result;
     }
 
     ///..
-    @ParameterizedTest @Order(0)
-    @MethodSource("io.github.clamentos.gattoslab.ArgumentProviders#hugeHeaderProvider")
-    void testMalformedManyHeaders(final int amount, final HttpStatus httpStatus) throws Exception {
+    protected static void checkResponsive() throws Exception {
 
-        final StringBuilder sb = new StringBuilder("GET /index.html HTTP/1.1\r\n");
+        final HttpResponse<?> response = exchange(SITE_PORT, ApplicationProperties.HOMEPAGE_PATH, HttpMethod.GET, Map.of());
 
-        for(int i = 0; i < amount; i++) {
-
-            sb.append("X-Header-").append(i).append(": test-header\r\n");
-        }
-
-        sb.append("\r\n");
-
-        try {
-
-            this.checkResponse(this.rawRequest(sb.toString().getBytes()), httpStatus);
-        }
-
-        catch(final IOException exc) {
-
-            if(!exc.getMessage().contains("pipe")) throw exc;
-        }
+        assertEquals(HttpStatus.OK.getCode(), response.statusCode());
+        checkHeadersForContent(response);
     }
 
     ///..
-    @ParameterizedTest @Order(0)
-    @MethodSource("io.github.clamentos.gattoslab.ArgumentProviders#hugeHeaderProvider")
-    void testMalformedHugeHeader(final int amount, final HttpStatus httpStatus) throws Exception {
+    protected static void checkDefaultHeaders(final HttpResponse<?> response) {
 
-        final StringBuilder sb = new StringBuilder("GET /index.html HTTP/1.1\r\nUser-Agent: ");
-
-        sb.repeat('A', amount);
-        sb.append("\r\n\r\n");
-
-        try {
-
-            this.checkResponse(this.rawRequest(sb.toString().getBytes()), httpStatus);
-        }
-
-        catch(final IOException exc) {
-
-            if(!exc.getMessage().contains("pipe")) throw exc;
-        }
+        checkDefaultHeadersForContent(response);
+        assertEquals("default-src 'none'", response.headers().firstValue("Content-Security-Policy").orElse(null));
     }
 
     ///..
-    @ParameterizedTest @Order(0)
-    @MethodSource("io.github.clamentos.gattoslab.ArgumentProviders#crlfInjectionProvider")
-    void testCrlfInjection(final String request, final HttpStatus httpStatus, final String contains) throws Exception {
+    protected static void checkDefaultHeadersForContent(final HttpResponse<?> response) {
 
-        final byte[] response = this.rawRequest(request.getBytes(StandardCharsets.UTF_8));
-
-        this.checkResponse(response, httpStatus);
-        Assertions.assertFalse(new String(response).contains(contains));
+        assertFalse(response.headers().firstValue("Date").isEmpty());
+        assertEquals("no-cache", response.headers().firstValue("Cache-Control").orElse(null));
+        assertEquals("SAMEORIGIN", response.headers().firstValue("X-Frame-Options").orElse(null));
+        assertEquals("nosniff", response.headers().firstValue("X-Content-Type-Options").orElse(null));
+        assertEquals("max-age=63072000; includeSubDomains", response.headers().firstValue("Strict-Transport-Security").orElse(null));
     }
 
     ///..
-    @Test @Order(0)
-    void testPathTraversalRawNullByte() throws Exception {
+    protected static void checkHeadersForContent(final HttpResponse<?> response) {
 
-        final byte[] path = new byte[]{
-
-            (byte)'/', (byte)'i', (byte)'n', (byte)'d', (byte)'e', (byte)'x', (byte)'.',
-            (byte)'h', (byte)'t', (byte)'m', (byte)0x00, (byte)'.', (byte)'t', (byte)'x', (byte)'t'
-        };
-
-        final byte[] prefix = "GET ".getBytes();
-        final byte[] suffix = " HTTP/1.1\r\nUser-Agent: junit-tests\r\n\r\n".getBytes();
-
-        final byte[] fullRequest = new byte[prefix.length + path.length + suffix.length];
-        System.arraycopy(prefix, 0, fullRequest, 0, prefix.length);
-        System.arraycopy(path, 0, fullRequest, prefix.length, path.length);
-        System.arraycopy(suffix, 0, fullRequest, prefix.length + path.length, suffix.length);
-
-        this.checkResponse(this.rawRequest(fullRequest), HttpStatus.NOT_FOUND);
+        assertFalse(response.headers().firstValue("Date").isEmpty());
+        assertEquals("max-age=" + Duration.ofDays(7).toSeconds() + ", public", response.headers().firstValue("Cache-Control").orElse(null));
+        assertEquals("SAMEORIGIN", response.headers().firstValue("X-Frame-Options").orElse(null));
+        assertEquals("nosniff", response.headers().firstValue("X-Content-Type-Options").orElse(null));
+        assertEquals("max-age=63072000; includeSubDomains", response.headers().firstValue("Strict-Transport-Security").orElse(null));
+        assertEquals("gzip", response.headers().firstValue("Content-Encoding").orElse(null));
     }
 
-    ///..
-    @Test @Order(0)
-    void testServerSurvivesRapidConnections() throws Exception {
+    ///.
+    private static void waitForReady(final int port, final String request) throws IllegalStateException {
 
-        final int numConnections = ApplicationProperties.MAX_SOCKETS_PER_IP * 2;
+        final long deadline = System.currentTimeMillis() + 10000;
 
-        for(int i = 0; i < numConnections; i++) {
+        while(System.currentTimeMillis() < deadline) {
 
-            try(final Socket socket = new Socket()) {
+            try {
 
-                socket.connect(new InetSocketAddress(HOST, PORT), TIMEOUT);
-                socket.getOutputStream().write("GET /index.html HTTP/1.1\r\nUser-Agent: junit-tests\r\n\r\n".getBytes());
-                socket.getOutputStream().flush();
-            }
-        }
+                if(extractStatusCode(rawRequest(port, request.getBytes(StandardCharsets.ISO_8859_1))) == HttpStatus.OK.getCode()) {
 
-        this.checkResponsive();
-    }
-
-    ///..
-    @Test @Order(0)
-    void testServerSurvivesHalfOpenConnection() throws Exception {
-
-        try(final Socket socket = new Socket()) {
-
-            socket.connect(new InetSocketAddress(HOST, PORT), TIMEOUT);
-            socket.setSoTimeout(TIMEOUT);
-
-            final OutputStream out = socket.getOutputStream();
-
-            out.write("GET /index.html HTTP/1.1\r\nUser-Ag".getBytes());
-            out.flush();
-
-            GenericUtils.silentSleep(1000);
-
-            out.write("ent: junit-tests\r\n\r\n".getBytes());
-            out.flush();
-
-            socket.getInputStream().readAllBytes();
-        }
-
-        this.checkResponsive();
-    }
-
-    ///..
-    @Test @Order(0)
-    void testServerSurvivesSlowLoris() throws Exception {
-
-        try(final Socket socket = new Socket()) {
-
-            socket.connect(new InetSocketAddress(HOST, PORT), TIMEOUT);
-            socket.setSoTimeout(20000);
-
-            final OutputStream out = socket.getOutputStream();
-
-            for(final char c : "GET /index.html HTTP/1.1\r\n".toCharArray()) {
-
-                out.write(c);
-                out.flush();
-
-                GenericUtils.silentSleep(50);
+                    return;
+                }
             }
 
-            for(final char c : "User-Agent: junit-tests\r\n\r\n".toCharArray()) {
+            catch(final IOException _) {
 
-                out.write(c);
-                out.flush();
-
-                GenericUtils.silentSleep(50);
+                System.err.println("Got exception while waiting for ready");
             }
 
-            socket.getInputStream().readAllBytes();
+            GenericUtils.silentSleep(500);
         }
 
-        this.checkResponsive();
+        throw new IllegalStateException("Server on port '" + port + "' did not become ready in time");
     }
 
     ///..
-    @Test @Order(0)
-    void testConcurrentRequestsToAdminPath() throws Exception {
+    private static int parseContentLength(final String header) {
 
-        final List<CompletableFuture<Integer>> futures = new ArrayList<>();
-        final int numConnections = ApplicationProperties.MAX_SOCKETS_PER_IP - 1;
+        for(final String line : header.split("\r\n")) {
 
-        for(int i = 0; i < numConnections; i++) {
-
-            futures.add(CompletableFuture.supplyAsync(() -> {
+            if(line.startsWith("content-length:")) {
 
                 try {
 
-                    final HttpResponse<?> response = exchange("/admin/index.html", HttpMethod.GET, Map.of());
-                    return response.statusCode();
+                    return Integer.parseInt(line.substring("content-length:".length()).trim());
                 }
 
-                catch(final Exception _) {
+                catch(final NumberFormatException _) {
 
                     return -1;
                 }
-            }));
+            }
         }
 
-        for(final CompletableFuture<Integer> future : futures) {
+        return -1;
+    }
 
-            final int status = future.get(10, TimeUnit.SECONDS);
-            Assertions.assertEquals(HttpStatus.SEE_OTHER.getCode(), status);
+    ///..
+    private static void readExactly(final InputStream inputStream, final ByteArrayOutputStream buffer, final int length) throws IOException {
+
+        final byte[] chunk = new byte[8192];
+        int remaining = length;
+
+        while(remaining > 0) {
+
+            final int read = inputStream.read(chunk, 0, Math.min(chunk.length, remaining));
+            if(read == -1) throw new IOException("Connection closed before the full body was received");
+
+            buffer.write(chunk, 0, read);
+            remaining -= read;
         }
     }
 
     ///..
-    @Test @Order(0)
-    void testConcurrentMalformedAndValidRequests() throws Exception {
+    private static void readChunkedBody(final InputStream inputStream, final ByteArrayOutputStream buffer) throws IOException {
 
-        final List<CompletableFuture<Boolean>> futures = new ArrayList<>();
+        while(true) {
 
-        for(int i = 0; i < 5; i++) {
+            final int size = (int)Long.parseLong(CHUNKED_REGEX.split(readLine(inputStream))[0], 16);
 
-            futures.add(CompletableFuture.supplyAsync(() -> {
+            if(size == 0) {
 
-                try {
+                readLine(inputStream);
+                break;
+            }
 
-                    final HttpResponse<?> response = exchange("/index.html", HttpMethod.GET, Map.of());
-                    return response.statusCode() == HttpStatus.OK.getCode();
-                }
+            readExactly(inputStream, buffer, size);
+            readLine(inputStream);
+        }
+    }
 
-                catch(final Exception _) {
+    ///..
+    private static String readLine(final InputStream inputStream) throws IOException {
 
-                    return false;
-                }
-            }));
+        final StringBuilder line = new StringBuilder();
+        int byteRead;
 
-            futures.add(CompletableFuture.supplyAsync(() -> {
+        while((byteRead = inputStream.read()) != -1) {
 
-                try {
-
-                    final byte[] response = rawRequest("GARBAGE\r\n\r\n".getBytes());
-                    return this.extractStatusCode(response) == HttpStatus.BAD_REQUEST.getCode();
-                }
-
-                catch(final IOException _) {
-
-                    return true;
-                }
-
-                catch(final Exception _) {
-
-                    return false;
-                }
-            }));
+            if(byteRead == '\n') break;
+            if(byteRead != '\r') line.append((char)byteRead);
         }
 
-        for(final CompletableFuture<Boolean> future : futures) {
-
-            future.get(10, TimeUnit.SECONDS);
-        }
-
-        this.checkResponsive();
-    }
-
-    ///..
-    @Test @Order(0)
-    void testUtf8BomInPath() throws Exception {
-
-        final byte[] prefix = "GET ".getBytes();
-        final byte[] bom = {(byte)0xEF, (byte)0xBB, (byte)0xBF};
-        final byte[] path = "/index.html".getBytes();
-        final byte[] suffix = " HTTP/1.1\r\nUser-Agent: bom-test\r\n\r\n".getBytes();
-
-        final byte[] request = new byte[prefix.length + bom.length + path.length + suffix.length];
-        int offset = 0;
-
-        System.arraycopy(prefix, 0, request, offset, prefix.length);
-        offset += prefix.length;
-        System.arraycopy(bom, 0, request, offset, bom.length);
-        offset += bom.length;
-        System.arraycopy(path, 0, request, offset, path.length);
-        offset += path.length;
-        System.arraycopy(suffix, 0, request, offset, suffix.length);
-
-        final byte[] response = this.rawRequest(request);
-        final int code = this.extractStatusCode(response);
-
-        Assertions.assertTrue(response.length > 0);
-        Assertions.assertTrue(code == HttpStatus.NOT_FOUND.getCode() || code == HttpStatus.BAD_REQUEST.getCode());
-    }
-
-    ///..
-    @Test @Order(0)
-    void testInvalidUtf8Sequence() throws Exception {
-
-        final byte[] path = new byte[]{(byte)'/', (byte)0xFF, (byte)0xFE, (byte)'.', (byte)'h', (byte)'t', (byte)'m', (byte)'l'};
-        final byte[] prefix = "GET ".getBytes();
-        final byte[] suffix = " HTTP/1.1\r\nHost: localhost\r\n\r\n".getBytes();
-
-        final byte[] request = new byte[prefix.length + path.length + suffix.length];
-
-        System.arraycopy(prefix, 0, request, 0, prefix.length);
-        System.arraycopy(path, 0, request, prefix.length, path.length);
-        System.arraycopy(suffix, 0, request, prefix.length + path.length, suffix.length);
-
-        final byte[] response = this.rawRequest(request);
-        final int code = this.extractStatusCode(response);
-
-        Assertions.assertTrue(response.length > 0);
-        Assertions.assertTrue(code == HttpStatus.NOT_FOUND.getCode() || code == HttpStatus.BAD_REQUEST.getCode());
-    }
-
-    ///..
-    @Test @Order(0)
-    void testLargeRequestBodyToApi() throws Exception {
-
-        final StringBuilder sb = new StringBuilder("POST /api/authentication/login HTTP/1.1\r\nHost: localhost\r\n\r\n");
-        sb.repeat("A", 100000);
-
-        this.checkResponse(this.rawRequest(sb.toString().getBytes()), HttpStatus.UNAUTHORIZED);
-    }
-
-    ///..
-    @Test @Order(0)
-    void testPipelinedRequests() throws Exception {
-
-        final byte[] request = "GET /index.html HTTP/1.1\r\nHost: localhost\r\n\r\nGET /sitemap.xml HTTP/1.1\r\nHost: localhost\r\n\r\nGET /favicon.ico HTTP/1.1\r\nHost: localhost\r\n\r\n".getBytes();
-
-        final byte[] response = this.rawRequest(request);
-        Assertions.assertTrue(response.length > 0);
-
-        final long responseCount = new String(response).split("HTTP/1\\.").length - 1;
-        Assertions.assertEquals(1, responseCount);
-    }
-
-    ///..
-    @ParameterizedTest() @Order(1)
-    @MethodSource("io.github.clamentos.gattoslab.ArgumentProviders#loginProvider")
-    void testLoginFail(final String password, final HttpStatus status) throws Exception {
-
-        Assertions.assertTrue(this.doLogin(password, status).isEmpty());
-    }
-
-    ///..
-    @ParameterizedTest() @Order(2)
-    @MethodSource("io.github.clamentos.gattoslab.ArgumentProviders#apiProvider")
-    void testApiOk(final String path, final String filterOptional, final HttpStatus status) throws Exception {
-
-        final String sessionCookieRaw = this.doLogin(Application.exposePropertiesForTests().getLoginPassword(), HttpStatus.OK).get();
-        final String sessionCookie = sessionCookieRaw.substring(0, sessionCookieRaw.length() - 1);
-
-        Assertions.assertTrue(sessionCookie.contains(ApplicationProperties.SESSION_COOKIE_NAME));
-
-        final Map<String, String> headers = new HashMap<>();
-
-        headers.put("Cookie", sessionCookie);
-        if(filterOptional != null) headers.put(HttpHeader.FILTER.name(), filterOptional);
-
-        final HttpResponse<byte[]> apiResponse = exchange(path, HttpMethod.GET, headers);
-
-        Assertions.assertEquals(status.getCode(), apiResponse.statusCode());
-        if(status == HttpStatus.OK) Assertions.assertTrue(apiResponse.body().length > 0);
-
-        final HttpResponse<?> logoutResponse = exchange(
-
-            Api.LOGOUT.getPath(),
-            HttpMethod.DELETE,
-            Map.of("Cookie", sessionCookie)
-        );
-
-        Assertions.assertEquals(HttpStatus.OK.getCode(), logoutResponse.statusCode());
-    }
-
-    ///..
-    @Test @Order(3)
-    void testRateLimit() throws Exception {
-
-        int requestCount = 0;
-        int okCount = 0;
-        boolean rateLimited = false;
-
-        while(!rateLimited) {
-
-            final HttpResponse<?> response = this.exchange("/index.html", HttpMethod.GET, Map.of());
-
-            if(response.statusCode() == HttpStatus.TOO_MANY_REQUESTS.getCode()) rateLimited = true;
-            else if(response.statusCode() == HttpStatus.OK.getCode()) okCount++;
-
-            requestCount++;
-        }
-
-        Assertions.assertEquals(okCount, requestCount - 1);
+        return line.toString();
     }
 
     ///
 }
-*/

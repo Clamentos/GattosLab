@@ -9,9 +9,9 @@ import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
 import io.github.clamentos.gattoslab.scheduling.BatchScheduler;
 import io.github.clamentos.gattoslab.security.components.SecurityFailure;
 import io.github.clamentos.gattoslab.security.components.Session;
-import io.github.clamentos.gattoslab.server.http.exchange.components.ChunkedResponseBodyCallback;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpExchange;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpHeader;
+import io.github.clamentos.gattoslab.server.http.handling.components.ChunkedResponseBodyCallback;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpExchange;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpHeader;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
@@ -79,7 +79,7 @@ public final class SessionService {
 
             this::removeExpiredTask,
             "gattos-lab-session-maintenance-task",
-            ApplicationProperties.SESSION_SERVICE_MAINTENANCE_CRON
+            applicationProperties.getSessionServiceMaintenanceCron()
         );
     }
 
@@ -167,7 +167,6 @@ public final class SessionService {
 
             for(final Session session : this.sessions.values()) {
 
-                System.out.println("DBG session " + session.getFingerprint());
                 session.stream(writer);
                 writer.write('\n');
             }

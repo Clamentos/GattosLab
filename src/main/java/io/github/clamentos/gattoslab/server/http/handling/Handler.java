@@ -1,4 +1,4 @@
-package io.github.clamentos.gattoslab.server.http.exchange;
+package io.github.clamentos.gattoslab.server.http.handling;
 
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
@@ -6,31 +6,33 @@ import io.github.clamentos.gattoslab.configuration.components.HttpProxy;
 import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
+import io.github.clamentos.gattoslab.exceptions.ChartTooBigException;
 import io.github.clamentos.gattoslab.exceptions.MalformedExchangeException;
 import io.github.clamentos.gattoslab.observability.ObservabilityService;
 import io.github.clamentos.gattoslab.security.SessionService;
 import io.github.clamentos.gattoslab.security.components.SecurityFailure;
 import io.github.clamentos.gattoslab.server.components.SocketReader;
-import io.github.clamentos.gattoslab.server.components.connection.ConnectionsTracker;
-import io.github.clamentos.gattoslab.server.components.connection.PooledConnection;
-import io.github.clamentos.gattoslab.server.http.exchange.components.ChunkedResponseBodyCallback;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpExchange;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpHeader;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpMethod;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpStatus;
-import io.github.clamentos.gattoslab.server.http.exchange.components.MimeType;
-import io.github.clamentos.gattoslab.server.http.exchange.components.resources.Api;
-import io.github.clamentos.gattoslab.server.http.exchange.components.resources.Resource;
-import io.github.clamentos.gattoslab.server.http.exchange.components.resources.StaticResource;
+import io.github.clamentos.gattoslab.server.components.connection.ProxyConnection;
+import io.github.clamentos.gattoslab.server.http.handling.components.ChunkedResponseBodyCallback;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpExchange;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpHeader;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpMethod;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpStatus;
+import io.github.clamentos.gattoslab.server.http.handling.components.MimeType;
+import io.github.clamentos.gattoslab.server.http.handling.components.resources.Api;
+import io.github.clamentos.gattoslab.server.http.handling.components.resources.Resource;
+import io.github.clamentos.gattoslab.server.http.handling.components.resources.StaticResource;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
+import java.io.EOFException;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.text.ParseException;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -41,75 +43,56 @@ public final class Handler extends Responder {
 
     ///
     private final SessionService sessionService;
-    private final ExceptionHandler exceptionHandler;
-
-    ///..
-    private final ConnectionsTracker connectionsTracker;
 
     ///
-    public Handler(
-
-        final ObservabilityService observabilityService,
-        final SessionService sessionService,
-        final ExceptionHandler exceptionHandler,
-        final ConnectionsTracker connectionsTracker
-    ) {
+    public Handler(final ObservabilityService observabilityService, final SessionService sessionService) {
 
         super(observabilityService);
-
         this.sessionService = sessionService;
-        this.exceptionHandler = exceptionHandler;
-
-        this.connectionsTracker = connectionsTracker;
     }
 
     ///
     public void handle(final HttpExchange exchange) {
 
-        try {
+        final HttpProxy proxy = exchange.getProxy();
 
-            final HttpProxy proxy = exchange.getProxy();
+        if(proxy != null) {
 
-            if(proxy != null) {
-
-                this.handleProxy(exchange, proxy);
-                return;
-            }
-
-            final Resource resource = exchange.getResource();
-
-            if(resource instanceof final StaticResource staticResource) {
-
-                this.handleWebsite(exchange, staticResource);
-            }
-
-            else {
-
-                final Api api = (Api)resource;
-
-                switch(api) {
-
-                    case LOGIN, LOGOUT, GET_SESSIONS: this.handleSession(exchange, api); break;
-                    case GET_LOGS, GET_REQUEST_METRICS, GET_SYSTEM_METRICS, GET_CRAWL_METRICS: this.handleObservability(exchange, api); break;
-                }
-            }
+            this.handleProxy(exchange, proxy);
+            return;
         }
 
-        catch(final IOException | RuntimeException exc) {
+        final Resource resource = exchange.getResource();
 
-            this.exceptionHandler.handleUncaught(exchange, exc);
+        if(resource instanceof final StaticResource staticResource) {
+
+            this.handleWebsite(exchange, staticResource);
+        }
+
+        else {
+
+            final Api api = (Api)resource;
+
+            switch(api) {
+
+                case LOGIN, LOGOUT, GET_SESSIONS: this.handleSession(exchange, api); break;
+                case GET_LOGS, GET_REQUEST_METRICS, GET_SYSTEM_METRICS, GET_CRAWL_METRICS: this.handleObservability(exchange, api); break;
+            }
         }
     }
 
     ///
     private void handleProxy(final HttpExchange exchange, final HttpProxy proxy) {
 
-        boolean requestSent = false;
-        PooledConnection connection = null;
-
         try {
 
-            connection = this.connectionsTracker.getPooledHttpConnection(proxy);
+            ProxyConnection connection = exchange.getProxyConnection();
+
+            if(connection == null) {
+
+                connection = new ProxyConnection(proxy);
+                exchange.setProxyConnection(connection);
+            }
 
             final SocketReader proxyReader = connection.getReader();
             final StreamWriter proxyWriter = connection.getWriter();
@@ -141,23 +124,32 @@ public final class Handler extends Responder {
                 exchange.getReader().transferTo(proxyWriter, requestLength);
             }
 
-            requestSent = true;
-
             final MutableString lineBuffer = new MutableString(256);
+            proxyReader.readLine(lineBuffer);
+
+            final String responseLine = lineBuffer.toString();
             final Map<HttpHeader, String> responseHeaders = new EnumMap<>(HttpHeader.class);
 
-            while(proxyReader.readLine(lineBuffer) && !lineBuffer.isEmpty()) {
+            proxyReader.readLine(lineBuffer);
+
+            while(!lineBuffer.isEmpty()) {
 
                 final String[] headerSplits = GenericUtils.splitHeader(lineBuffer);
                 final HttpHeader header = HttpHeader.decode(headerSplits[0]);
 
                 if(header != null) responseHeaders.put(header, headerSplits[1]);
+                proxyReader.readLine(lineBuffer);
             }
 
-            super.respondForProxy(exchange, lineBuffer, responseHeaders, proxyReader);
+            super.respondForProxy(exchange, responseLine, responseHeaders, proxyReader);
+
+            final String connectionStatus = responseHeaders.get(HttpHeader.CONNECTION);
+            if("close".equals(connectionStatus)) exchange.flagForClose();
         }
 
         catch(final IOException exc) {
+
+            exchange.flagForClose();
 
             if(exc instanceof MalformedExchangeException) {
 
@@ -167,15 +159,13 @@ public final class Handler extends Responder {
                     HttpStatus.UNPROCESSABLE,
                     Map.of(),
                     MimeType.TXT,
-                    "Malformed proxy response".getBytes(StandardCharsets.ISO_8859_1)
+                    exc.getMessage().getBytes(StandardCharsets.ISO_8859_1)
                 );
             }
 
-            if(requestSent) this.exceptionHandler.handleUncaught(exchange, exc);
-            else super.respond(exchange, HttpStatus.SERVICE_UNAVAILABLE);
+            else if(!(exc instanceof EOFException)) super.respond(exchange, HttpStatus.SERVICE_UNAVAILABLE);
+            else this.observabilityService.requestPartiallyEnded(exchange);
         }
-
-        if(connection != null) connection.release();
     }
 
     ///..
@@ -217,7 +207,7 @@ public final class Handler extends Responder {
 
         else {
 
-            super.respond(exchange, HttpStatus.OK, headers, resource.getMimeType(), resource.getCompressedContent());
+            super.respond(exchange, HttpStatus.OK, headers, resource.getMimeType(), resource.getCspHeaderValue(), resource.getCompressedContent());
         }
     }
 
@@ -267,7 +257,7 @@ public final class Handler extends Responder {
     }
 
     ///..
-    private void handleObservability(final HttpExchange exchange, final Api api) throws IOException {
+    private void handleObservability(final HttpExchange exchange, final Api api) {
 
         if(this.rejectMethodNotAllowed(exchange, HttpMethod.GET)) return;
 
@@ -299,7 +289,7 @@ public final class Handler extends Responder {
             }
         }
 
-        catch(final IOException | IllegalArgumentException exc) {
+        catch(final ChartTooBigException | IOException | ParseException exc) {
 
             exchange.flagForClose();
 

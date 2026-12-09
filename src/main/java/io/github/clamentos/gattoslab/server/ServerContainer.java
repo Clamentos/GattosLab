@@ -8,8 +8,8 @@ import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
 import io.github.clamentos.gattoslab.scheduling.BatchScheduler;
 import io.github.clamentos.gattoslab.server.components.connection.ConnectionsTracker;
 import io.github.clamentos.gattoslab.server.http.HttpServer;
-import io.github.clamentos.gattoslab.server.http.exchange.Filter;
-import io.github.clamentos.gattoslab.server.http.exchange.Handler;
+import io.github.clamentos.gattoslab.server.http.handling.Filter;
+import io.github.clamentos.gattoslab.server.http.handling.Handler;
 import io.github.clamentos.gattoslab.server.tunnel.TunnelServer;
 
 ///..
@@ -76,12 +76,22 @@ public final class ServerContainer implements Closeable {
 
         this.httpServerReference = new AtomicReference<>();
         this.tunnelServerReference = new AtomicReference<>();
-        this.keystoreTimestamp = new AtomicLong(Long.MIN_VALUE);
+        this.keystoreTimestamp = new AtomicLong();
 
         this.lock = new ReentrantLock();
 
+        try {
+
+            this.keystoreTimestamp.set(Files.getLastModifiedTime(applicationProperties.getSslKeyStorePath()).toMillis());
+        }
+
+        catch(final IOException exc) {
+
+            this.logger.error("Could not get keystore file last modified time", exc);
+        }
+
         this.instantiateServers();
-        batchScheduler.schedule(this::regenerateServerTask, "gattoslab-server-regeneration-task", ApplicationProperties.SERVER_REGENERATION_CRON);
+        batchScheduler.schedule(this::regenerateServerTask, "gattoslab-server-regeneration-task", applicationProperties.getServerRegenerationCron());
     }
 
     ///

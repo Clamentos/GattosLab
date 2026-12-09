@@ -1,14 +1,14 @@
-package io.github.clamentos.gattoslab.server.http.exchange;
+package io.github.clamentos.gattoslab.server.http.handling;
 
 ///
 import io.github.clamentos.gattoslab.observability.ObservabilityService;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.server.components.SocketReader;
-import io.github.clamentos.gattoslab.server.http.exchange.components.ChunkedResponseBodyCallback;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpExchange;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpHeader;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpStatus;
-import io.github.clamentos.gattoslab.server.http.exchange.components.MimeType;
+import io.github.clamentos.gattoslab.server.http.handling.components.ChunkedResponseBodyCallback;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpExchange;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpHeader;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpStatus;
+import io.github.clamentos.gattoslab.server.http.handling.components.MimeType;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
@@ -59,7 +59,21 @@ public abstract class Responder {
         final byte[] body
     ) {
 
-        this.respond(exchange, status, headers, mimeType, (Object)body);
+        this.respond(exchange, status, headers, mimeType, null, (Object)body);
+    }
+
+    ///..
+    protected void respond(
+
+        final HttpExchange exchange,
+        final HttpStatus status,
+        final Map<HttpHeader, String> headers,
+        final MimeType mimeType,
+        final String cspPolicy,
+        final byte[] body
+    ) {
+
+        this.respond(exchange, status, headers, mimeType, cspPolicy, (Object)body);
     }
 
     ///..
@@ -78,7 +92,7 @@ public abstract class Responder {
         final ChunkedResponseBodyCallback body
     ) {
 
-        this.respond(exchange, status, headers, mimeType, (Object)body);
+        this.respond(exchange, status, headers, mimeType, null, body);
     }
 
     ///..
@@ -112,12 +126,13 @@ public abstract class Responder {
         final HttpStatus status,
         final Map<HttpHeader, String> headers,
         final MimeType mimeType,
+        final String cspPolicy,
         final Object body
     ) {
 
         try {
 
-            exchange.respond(status, headers, mimeType, body);
+            exchange.respond(status, headers, mimeType, cspPolicy, body);
             this.observabilityService.requestEnded(exchange);
         }
 

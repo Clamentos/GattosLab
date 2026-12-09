@@ -11,15 +11,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 import lombok.Getter;
 
 ///
-public sealed class Connection implements Closeable permits PooledConnection {
+@Getter
+
+///
+public sealed class Connection implements Closeable permits ProxyConnection {
 
     ///
-    @Getter
     private final Socket socket;
-
-    @Getter
     private final InetAddress remoteAddress;
-
     private final AtomicInteger age;
 
     ///

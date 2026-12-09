@@ -6,10 +6,9 @@
 >
 
     <modelVersion>4.0.0</modelVersion>
-
     <groupId>io.github.clamentos</groupId>
     <artifactId>gattoslab</artifactId>
-    <version>5.1.0</version>
+    <version>6.0.0</version>
     <name>Gatto&apos;s lab</name>
     <description>Project showcase site</description>
 
@@ -37,7 +36,7 @@
         <dependency>
             <groupId>org.jsoup</groupId>
             <artifactId>jsoup</artifactId>
-            <version>1.23.2</version>
+            <version>1.24.1</version>
         </dependency>
 
         <dependency>
@@ -61,6 +60,13 @@
             <scope>test</scope>
         </dependency>
 
+        <dependency>
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-launcher</artifactId>
+            <version>6.1.3</version>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 
     <!-- mvn clean verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar -DskipTests -Dsonar.projectKey=gattoslab -Dsonar.projectName='gattos-lab' -Dsonar.host.url=http://127.0.0.1:9000 -Dsonar.token=... -->
@@ -70,13 +76,10 @@
         <plugins>
 
             <plugin>
-
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.16.0</version>
-
                 <configuration>
-
                     <annotationProcessorPaths>
                         <path>
                             <groupId>org.projectlombok</groupId>
@@ -84,9 +87,7 @@
                             <version>1.18.48</version>
                         </path>
                     </annotationProcessorPaths>
-
                 </configuration>
-
             </plugin>
 
             <plugin>
@@ -108,38 +109,44 @@
             </plugin>
 
             <plugin>
-
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
                 <version>0.8.15</version>
-
                 <configuration>
-
                     <excludes>
                         <exclude>io/github/clamentos/gattoslab/utils/SiteCollapser.class</exclude>
                     </excludes>
-
                 </configuration>
-
                 <executions>
-
                     <execution>
                         <id>prepare-agent</id>
                         <goals>
                             <goal>prepare-agent</goal>
                         </goals>
                     </execution>
-
                     <execution>
                         <id>report</id>
-                        <phase>test</phase>
+                        <phase>verify</phase>
                         <goals>
                             <goal>report</goal>
                         </goals>
                     </execution>
-
                 </executions>
+            </plugin>
 
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.6.1</version>
+                <configuration>
+                    <environmentVariables>
+                        <profilePath>properties/application-test.properties</profilePath>
+                    </environmentVariables>
+                    <argLine>@{argLine} -Djdk.httpclient.allowRestrictedHeaders=host</argLine>
+                    <forkCount>1</forkCount>
+                    <reuseForks>false</reuseForks>
+                    <trimStackTrace>false</trimStackTrace>
+                </configuration>
             </plugin>
 
         </plugins>

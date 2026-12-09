@@ -14,15 +14,12 @@ import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
 import java.io.IOException;
-import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.Set;
 
 ///..
-import javax.net.ServerSocketFactory;
 import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLServerSocket;
 
 ///
 public final class TunnelServer extends Server {
@@ -68,7 +65,12 @@ public final class TunnelServer extends Server {
             try {
 
                 final Socket client = serverSocket.accept();
-                GenericUtils.spawnVirtualThread("gattos-lab-tcp-receiver", () -> this.handleReceive(client, destination, keepAliveDuration));
+
+                GenericUtils.spawnVirtualThread(
+
+                    "gattos-lab-tcp-client-to-proxy-worker",
+                    () -> this.tcpClientToProxy(client, destination, keepAliveDuration)
+                );
             }
 
             catch(final IOException | RuntimeException exc) {
@@ -79,7 +81,7 @@ public final class TunnelServer extends Server {
     }
 
     ///..
-    private void handleReceive(final Socket client, final Pair<String, Integer> destination, final int keepAliveDuration) {
+    private void tcpClientToProxy(final Socket client, final Pair<String, Integer> destination, final int keepAliveDuration) {
 
         final Connection connection = super.connectionsTracker.createConnection(client);
         if(connection == null) return;
@@ -101,8 +103,8 @@ public final class TunnelServer extends Server {
 
             tcpTransmitter = GenericUtils.spawnVirtualThread(
 
-                "gattos-lab-tcp-transmitter",
-                () -> this.handleTunnelTransmit(connection, proxyConnection)
+                "gattos-lab-tcp-proxy-to-client-worker",
+                () -> this.tcpProxyToClient(connection, proxyConnection)
             );
 
             client.getInputStream().transferTo(proxyConnection.getOutputStream());
@@ -131,7 +133,7 @@ public final class TunnelServer extends Server {
     }
 
     ///..
-    private void handleTunnelTransmit(final Connection client, final Socket proxyConnection) {
+    private void tcpProxyToClient(final Connection client, final Socket proxyConnection) {
 
         try {
 
@@ -152,41 +154,15 @@ public final class TunnelServer extends Server {
 
         for(final RawProxy proxy : proxies) {
 
-            final Pair<String, Integer> listeningAddress = proxy.getListeningAddress();
-            final Pair<String, Integer> destinationAddress = proxy.getDestinationAddress();
-            final String listening = listeningAddress.getA();
-            final int listeningPort = listeningAddress.getB();
-            final boolean isSsl = listeningPort == 443 || listeningPort == 8443;
-            final ServerSocketFactory serverSocketFactory = isSsl ? sslContext.getServerSocketFactory() : ServerSocketFactory.getDefault();
-
-            super.logger.info("SSL for " + listening + ":" + listeningPort + " is " + isSsl);
-
-            final ServerSocket serverSocket = serverSocketFactory.createServerSocket(
-
-                listeningPort,
-                ApplicationProperties.SERVER_SOCKET_ACCEPT_QUEUE_SIZE,
-                InetAddress.ofLiteral(listening)
-            );
-
-            if(serverSocket instanceof final SSLServerSocket casted) {
-
-                casted.setEnabledProtocols(new String[] {"TLSv1.3"});
-
-                casted.setEnabledCipherSuites(new String[] {
-
-                    "TLS_AES_256_GCM_SHA384",
-                    "TLS_AES_128_GCM_SHA256",
-                    "TLS_CHACHA20_POLY1305_SHA256"
-                });
-            }
+            final ServerSocket serverSocket = super.createServerSocket(sslContext, proxy.getListeningAddress(), proxy.isSsl());
 
             final Thread acceptorThread = GenericUtils.spawnVirtualThread(
 
                 "gattos-lab-tcp-acceptor-task-" + i,
-                () -> this.accept(serverSocket, destinationAddress, proxy.getKeepAliveDuration())
+                () -> this.accept(serverSocket, proxy.getDestinationAddress(), proxy.getKeepAliveDuration())
             );
 
-            newTunnels[i] = new Acceptor(serverSocket, acceptorThread);
+            newTunnels[i++] = new Acceptor(serverSocket, acceptorThread);
         }
 
         return newTunnels;

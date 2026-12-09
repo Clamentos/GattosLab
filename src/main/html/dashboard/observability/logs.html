@@ -13,8 +13,23 @@
         <link rel = "stylesheet" href = "../../site/css/loader.css"/>
         <link rel = "stylesheet" href = "../../site/css/logout.css"/>
 
-        <link rel = "icon" type = "image/x-icon" href = "../favicon.ico"/>
+        <style>
 
+            #logs-table-header > div:nth-child(1) {
+
+                width: 7%;
+                border-left: none;
+            }
+
+            #logs-table-header > div:nth-child(2) { width: 4%; }
+            #logs-table-header > div:nth-child(3) { width: 44%; }
+            #logs-table-header > div:nth-child(4) { width: 15%; }
+            #logs-table-header > div:nth-child(5) { width: 15%; }
+            #logs-table-header > div:nth-child(6) { width: 15%; }
+
+        </style>
+
+        <link rel = "icon" type = "image/x-icon" href = "../favicon.ico"/>
         <title>Gatto's Lab - Logs</title>
 
     </head>
@@ -29,7 +44,7 @@
 
                 <div class = "nav-item">
 
-                    <button class = "logout-button" onclick = "logout('../login.html')">
+                    <button class = "logout-button" id = "logout-button">
                         <img src = "../images/logout-img.svg" alt = ""/>
                         <div id = "logout-text">Logout</div>
                     </button>
@@ -48,7 +63,7 @@
 
             <div class = "default-container">
 
-                <form class = "form-container" onsubmit = "onSubmitEvent(event)">
+                <form class = "form-container" id = "search-form">
 
                     <div class = "form-input-group">
 
@@ -142,13 +157,13 @@
                     </div>
 
                     <button class = "form-button" type = "submit">Filter</button>
-                    <div class = "loader" id = "submit-loader" style = "display: none"></div>
+                    <div class = "loader" id = "submit-loader"></div>
 
                 </form>
 
                 <div class = "table-container">
 
-                    <button class = "icon-button" onclick = "toggleVisibility('logs-table')">
+                    <button class = "icon-button" id = "logs-table-toggle">
                         <img id = "logs-table-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "logs-table-icon-up" src = "../images/caret-up.svg" alt = ""/>
                     </button>
@@ -157,13 +172,13 @@
 
                     <div class = "table" id = "logs-table">
 
-                        <div class = "table-header-row">
-                            <div style = "width: 7%; border-left: none">Timestamp</div>
-                            <div style = "width: 4%">Severity</div>
-                            <div style = "width: 44%">Message</div>
-                            <div style = "width: 15%">Logger</div>
-                            <div style = "width: 15%">Thread</div>
-                            <div style = "width: 15%">Exception</div>
+                        <div class = "table-header-row" id = logs-table-header>
+                            <div>Timestamp</div>
+                            <div>Severity</div>
+                            <div>Message</div>
+                            <div>Logger</div>
+                            <div>Thread</div>
+                            <div>Exception</div>
                         </div>
 
                         <div class = "table-data" id = "table-data-hook"></div>
@@ -179,6 +194,12 @@
         </main>
 
     </body>
+
+    <script>
+        document.getElementById("logout-button").addEventListener("click", () => logout('../login.html'));
+        document.getElementById("search-form").addEventListener("submit", () => onSubmitEvent(event));
+        document.getElementById("logs-table-toggle").addEventListener("click", () => toggleVisibility('logs-table'));
+    </script>
 
     <script src = "../js/error.js" module></script>
     <script src = "../js/logout.js" module></script>

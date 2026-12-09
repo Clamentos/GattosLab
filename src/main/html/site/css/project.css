@@ -41,10 +41,16 @@ ol, ul {
     font-size: 100px;
 }
 
-.project-logo {
+.project-logo, .project-logo-bright-indented {
 
     height: 136px;
     object-fit: contain;
+}
+
+.project-logo-bright-indented {
+
+    background-color: #ffffff;
+    padding: 4px;
 }
 
 .project-subtitle {

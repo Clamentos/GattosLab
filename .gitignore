@@ -7,8 +7,8 @@ pid.txt
 /observability
 /site
 /dashboard
-/properties/application-local.properties
-/properties/application-test.properties
+/mta-sts
+/resources/test-mock
 
 ### VS Code ###
 .vscode/

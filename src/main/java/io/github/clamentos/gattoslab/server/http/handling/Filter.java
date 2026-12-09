@@ -1,4 +1,4 @@
-package io.github.clamentos.gattoslab.server.http.exchange;
+package io.github.clamentos.gattoslab.server.http.handling;
 
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
@@ -10,13 +10,14 @@ import io.github.clamentos.gattoslab.scheduling.BatchScheduler;
 import io.github.clamentos.gattoslab.security.SessionService;
 import io.github.clamentos.gattoslab.security.components.AuthorizationAction;
 import io.github.clamentos.gattoslab.security.components.SecurityFailure;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpExchange;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpHeader;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpMethod;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpStatus;
-import io.github.clamentos.gattoslab.server.http.exchange.components.MimeType;
-import io.github.clamentos.gattoslab.server.http.exchange.components.RateLimitEntry;
-import io.github.clamentos.gattoslab.server.http.exchange.components.resources.Resource;
+import io.github.clamentos.gattoslab.server.http.handling.components.HandlingMode;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpExchange;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpHeader;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpMethod;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpStatus;
+import io.github.clamentos.gattoslab.server.http.handling.components.MimeType;
+import io.github.clamentos.gattoslab.server.http.handling.components.RateLimitEntry;
+import io.github.clamentos.gattoslab.server.http.handling.components.resources.Resource;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
@@ -28,6 +29,8 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 ///
 public final class Filter extends Responder {
@@ -51,6 +54,7 @@ public final class Filter extends Responder {
     private final Map<InetAddress, RateLimitEntry> rateLimitTracker;
 
     ///..
+    private final Map<String, HttpProxy> privateHttpProxies;
     private final Map<String, Map<HttpHeader, String>> corsHeaders;
 
     ///..
@@ -78,6 +82,12 @@ public final class Filter extends Responder {
         this.illegalPathContains = applicationProperties.getIllegalPathContains().stream().toArray(String[]::new);
         this.rateLimitTracker = new ConcurrentHashMap<>();
 
+        this.privateHttpProxies = applicationProperties.getHttpPrivateProxyServers()
+
+            .stream()
+            .collect(Collectors.toMap(HttpProxy::getDomain, Function.identity()))
+        ;
+
         this.corsHeaders = new HashMap<>();
 
         this.populateCorsHeaders(applicationProperties.getSiteAllowedOrigins());
@@ -89,12 +99,12 @@ public final class Filter extends Responder {
 
             this::replenishTask,
             "gattos-lab-rate-limit-replenish-task",
-            ApplicationProperties.RATE_LIMIT_REPLENISH_CRON
+            applicationProperties.getRateLimitReplenishCron()
         ));
     }
 
     ///
-    public boolean filter(final HttpExchange exchange, final boolean isDashboard) {
+    public boolean filter(final HttpExchange exchange, final HandlingMode handlingMode) {
 
         if(!this.doRateLimitFilter(exchange)) return false;
         final String uri = exchange.getUri();
@@ -108,7 +118,14 @@ public final class Filter extends Responder {
             }
         }
 
-        return isDashboard ? this.authForDashboard(exchange) : this.authForPublic(exchange);
+        switch(handlingMode) {
+
+            case PUBLIC: return this.filterForPublic(exchange);
+            case DASHBOARD: return this.filterForDashboard(exchange);
+            case PRIVATE_PROXY: return this.filterForPrivateProxy(exchange);
+        }
+
+        return false;
     }
 
     ///.
@@ -141,7 +158,29 @@ public final class Filter extends Responder {
     }
 
     ///..
-    private boolean authForDashboard(final HttpExchange exchange) {
+    private boolean filterForPublic(final HttpExchange exchange) {
+
+        final String domain = exchange.getRequestHeaders().get(HttpHeader.HOST);
+        final Pair<HttpProxy, Void> domainInformation = this.resourceMappings.getPublicDomainInformation(domain);
+
+        if(domainInformation == null) {
+
+            this.respondBadHost(exchange);
+            return false;
+        }
+
+        final String uri = exchange.getUri();
+        final HttpProxy proxy = domainInformation.getA();
+
+        exchange.setProxy(proxy);
+        exchange.setDomain(domain);
+
+        if(proxy != null) return true;
+        return this.checkFound(exchange, this.resourceMappings.getSite(domain, uri));
+    }
+
+    ///..
+    private boolean filterForDashboard(final HttpExchange exchange) {
 
         final Resource resource = this.resourceMappings.getDashboard(exchange.getUri());
         final String domain = exchange.getRequestHeaders().get(HttpHeader.HOST);
@@ -155,38 +194,31 @@ public final class Filter extends Responder {
     }
 
     ///..
-    private boolean authForPublic(final HttpExchange exchange) {
+    private boolean filterForPrivateProxy(final HttpExchange exchange) {
 
         final String domain = exchange.getRequestHeaders().get(HttpHeader.HOST);
-        final Pair<HttpProxy, Void> domainInformation = this.resourceMappings.getDomainInformation(domain);
+        final HttpProxy proxy = this.privateHttpProxies.get(domain);
 
-        if(domainInformation == null) {
+        if(proxy == null) {
 
-            this.squashingLogger.warning(GenericUtils.composeMessageForSquash(ILLEGAL_HOST_MESSAGE, exchange));
-
-            exchange.flagForClose();
-            super.respond(exchange, HttpStatus.BAD_REQUEST, MimeType.TXT, ILLEGAL_HOST_MESSAGE_BYTES);
-
+            this.respondBadHost(exchange);
             return false;
         }
-
-        final String uri = exchange.getUri();
-        final HttpProxy proxy = domainInformation.getA();
 
         exchange.setProxy(proxy);
         exchange.setDomain(domain);
 
-        if(proxy != null) {
+        if(proxy.isAuthenticated()) return this.doAuth(exchange);
+        return true;
+    }
 
-            if(proxy.isAuthenticated() && this.resourceMappings.requiresAuth(uri)) {
+    ///..
+    private void respondBadHost(final HttpExchange exchange) {
 
-                return this.doAuth(exchange);
-            }
+        this.squashingLogger.warning(GenericUtils.composeMessageForSquash(ILLEGAL_HOST_MESSAGE, exchange));
 
-            return true;
-        }
-
-        return this.checkFound(exchange, this.resourceMappings.getSite(domain, uri));
+        exchange.flagForClose();
+        super.respond(exchange, HttpStatus.BAD_REQUEST, MimeType.TXT, ILLEGAL_HOST_MESSAGE_BYTES);
     }
 
     ///..
@@ -217,7 +249,7 @@ public final class Filter extends Responder {
             final String origin = exchange.getRequestHeaders().get(HttpHeader.ORIGIN);
             final Map<HttpHeader, String> headers = this.corsHeaders.get(origin);
 
-            super.respond(exchange, HttpStatus.NO_CONTENT, headers != null ? headers : Map.of());
+            super.respond(exchange, HttpStatus.NO_CONTENT, headers != null ? headers : ApplicationProperties.CORS_HEADERS);
             return false;
         }
 

@@ -29,7 +29,7 @@
 
                 <div class = "nav-item">
 
-                    <button class = "logout-button" onclick = "logout('../login.html')">
+                    <button class = "logout-button" id = "logout-button">
                         <img src = "../images/logout-img.svg" alt = ""/>
                         <div id = "logout-text">Logout</div>
                     </button>
@@ -48,7 +48,7 @@
 
             <div class = "default-container">
 
-                <form class = "form-container" onsubmit = "onSubmitEvent(event)">
+                <form class = "form-container" id = "search-form">
 
                     <div class = "form-input-group">
 
@@ -95,12 +95,12 @@
                     </div>
 
                     <button class = "form-button" type = "submit">Filter</button>
-                    <div class = "loader" id = "submit-loader" style = "display: none"></div>
+                    <div class = "loader" id = "submit-loader"></div>
 
                 </form>
 
-                <div style = "width: 100%;">
-                    <button class = "icon-button" onclick = "toggleVisibility('chart1')">
+                <div class = "chart-container">
+                    <button class = "icon-button" id = "chart1-toggle">
                         <img id = "chart1-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "chart1-icon-up" src = "../images/caret-up.svg" alt = ""/>
                     </button>
@@ -108,8 +108,8 @@
                     <canvas class = "chartjs-canvas" id = "chart1"></canvas>
                 </div>
 
-                <div style = "width: 100%;">
-                    <button class = "icon-button" onclick = "toggleVisibility('chart2')">
+                <div class = "chart-container">
+                    <button class = "icon-button" id = "chart2-toggle">
                         <img id = "chart2-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "chart2-icon-up" src = "../images/caret-up.svg" alt = ""/>
                     </button>
@@ -117,8 +117,8 @@
                     <canvas class = "chartjs-canvas" id = "chart2"></canvas>
                 </div>
 
-                <div style = "width: 100%;">
-                    <button class = "icon-button" onclick = "toggleVisibility('chart3')">
+                <div class = "chart-container">
+                    <button class = "icon-button" id = "chart3-toggle">
                         <img id = "chart3-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "chart3-icon-up" src = "../images/caret-up.svg" alt = ""/>
                     </button>
@@ -126,8 +126,8 @@
                     <canvas class = "chartjs-canvas" id = "chart3"></canvas>
                 </div>
 
-                <div style = "width: 100%;">
-                    <button class = "icon-button" onclick = "toggleVisibility('chart4')">
+                <div class = "chart-container">
+                    <button class = "icon-button" id = "chart4-toggle">
                         <img id = "chart4-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "chart4-icon-up" src = "../images/caret-up.svg" alt = ""/>
                     </button>
@@ -135,8 +135,8 @@
                     <canvas class = "chartjs-canvas" id = "chart4"></canvas>
                 </div>
 
-                <div style = "width: 100%;">
-                    <button class = "icon-button" onclick = "toggleVisibility('chart5')">
+                <div class = "chart-container">
+                    <button class = "icon-button" id = "chart5-toggle">
                         <img id = "chart5-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "chart5-icon-up" src = "../images/caret-up.svg" alt = ""/>
                     </button>
@@ -144,8 +144,8 @@
                     <canvas class = "chartjs-canvas" id = "chart5"></canvas>
                 </div>
 
-                <div style = "width: 100%;">
-                    <button class = "icon-button" onclick = "toggleVisibility('chart6')">
+                <div class = "chart-container">
+                    <button class = "icon-button" id = "chart6-toggle">
                         <img id = "chart6-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "chart6-icon-up" src = "../images/caret-up.svg" alt = ""/>
                     </button>
@@ -153,8 +153,8 @@
                     <canvas class = "chartjs-canvas" id = "chart6"></canvas>
                 </div>
 
-                <div style = "width: 100%;">
-                    <button class = "icon-button" onclick = "toggleVisibility('chart7')">
+                <div class = "chart-container">
+                    <button class = "icon-button" id = "chart7-toggle">
                         <img id = "chart7-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "chart7-icon-up" src = "../images/caret-up.svg" alt = ""/>
                     </button>
@@ -162,8 +162,8 @@
                     <canvas class = "chartjs-canvas" id = "chart7"></canvas>
                 </div>
 
-                <div style = "width: 100%;">
-                    <button class = "icon-button" onclick = "toggleVisibility('chart8')">
+                <div class = "chart-container">
+                    <button class = "icon-button" id = "chart8-toggle">
                         <img id = "chart8-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "chart8-icon-up" src = "../images/caret-up.svg" alt = ""/>
                     </button>
@@ -171,8 +171,8 @@
                     <canvas class = "chartjs-canvas" id = "chart8"></canvas>
                 </div>
 
-                <div style = "width: 100%;">
-                    <button class = "icon-button" onclick = "toggleVisibility('chart9')">
+                <div class = "chart-container">
+                    <button class = "icon-button" id = "chart9-toggle">
                         <img id = "chart9-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "chart9-icon-up" src = "../images/caret-up.svg" alt = ""/>
                     </button>
@@ -187,6 +187,20 @@
         </main>
 
     </body>
+
+    <script>
+        document.getElementById("logout-button").addEventListener("click", () => logout('../login.html'));
+        document.getElementById("search-form").addEventListener("submit", () => onSubmitEvent(event));
+        document.getElementById("chart1-toggle").addEventListener("click", () => toggleVisibility('chart1'));
+        document.getElementById("chart2-toggle").addEventListener("click", () => toggleVisibility('chart2'));
+        document.getElementById("chart3-toggle").addEventListener("click", () => toggleVisibility('chart3'));
+        document.getElementById("chart4-toggle").addEventListener("click", () => toggleVisibility('chart4'));
+        document.getElementById("chart5-toggle").addEventListener("click", () => toggleVisibility('chart5'));
+        document.getElementById("chart6-toggle").addEventListener("click", () => toggleVisibility('chart6'));
+        document.getElementById("chart7-toggle").addEventListener("click", () => toggleVisibility('chart7'));
+        document.getElementById("chart8-toggle").addEventListener("click", () => toggleVisibility('chart8'));
+        document.getElementById("chart9-toggle").addEventListener("click", () => toggleVisibility('chart9'));
+    </script>
 
     <script src = "../js/error.js" module></script>
     <script src = "../js/logout.js" module></script>

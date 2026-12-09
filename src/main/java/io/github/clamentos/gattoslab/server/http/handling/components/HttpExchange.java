@@ -1,12 +1,12 @@
-package io.github.clamentos.gattoslab.server.http.exchange.components;
+package io.github.clamentos.gattoslab.server.http.handling.components;
 
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.configuration.components.HttpProxy;
-import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
 import io.github.clamentos.gattoslab.server.components.SocketReader;
-import io.github.clamentos.gattoslab.server.http.exchange.components.resources.Resource;
+import io.github.clamentos.gattoslab.server.components.connection.ProxyConnection;
+import io.github.clamentos.gattoslab.server.http.handling.components.resources.Resource;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
@@ -53,6 +53,9 @@ public final class HttpExchange {
     private HttpProxy proxy;
 
     @Setter
+    private ProxyConnection proxyConnection;
+
+    @Setter
     private Resource resource;
 
     ///..
@@ -66,6 +69,7 @@ public final class HttpExchange {
     @Setter
     private boolean isTracked;
 
+    private boolean isResponseStarted;
     private boolean isHandled;
     private boolean doForceClose;
 
@@ -101,16 +105,25 @@ public final class HttpExchange {
 
         this.isUriBad = false;
         this.isTracked = false;
+        this.isResponseStarted = false;
         this.isHandled = false;
         this.doForceClose = false;
     }
 
     ///
-    public void respond(final HttpStatus status, final Map<HttpHeader, String> headers, final MimeType mimeType, final Object body)
-    throws IOException {
+    public void respond(
+
+        final HttpStatus status,
+        final Map<HttpHeader, String> headers,
+        final MimeType mimeType,
+        final String cspPolicy,
+        final Object body
+
+    ) throws IOException {
 
         this.responseHeaders.putAll(ApplicationProperties.EXTRA_HEADERS);
         if(mimeType != null) this.responseHeaders.put(HttpHeader.CONTENT_TYPE, mimeType.getResponseValue());
+        if(cspPolicy != null) this.responseHeaders.put(HttpHeader.CONTENT_SECURITY_POLICY, cspPolicy);
 
         if(this.doForceClose) {
 
@@ -146,6 +159,7 @@ public final class HttpExchange {
         this.endTime = System.currentTimeMillis();
         this.responseHeaders.put(HttpHeader.DATE, this.formatEndTime());
         this.responseStatus = status;
+        this.isResponseStarted = true;
 
         this.writer.write(status.getResponseValue());
 
@@ -188,6 +202,7 @@ public final class HttpExchange {
 
         this.endTime = System.currentTimeMillis();
         this.responseStatus = HttpStatus.extractFromResponseLine(responseLine);
+        this.isResponseStarted = true;
 
         this.writer.write(responseLine);
         this.writer.write(GenericUtils.NEW_LINE_BYTES);
@@ -229,26 +244,6 @@ public final class HttpExchange {
         this.doForceClose = true;
     }
 
-    ///..
-    @Override
-    public String toString() {
-
-        return
-
-            (this.proxy != null ? "proxed" : "") + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
-            "start time: " + this.startTime + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
-            "end time: " + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
-            this.method + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
-            GenericUtils.normalizedForObservability(String.valueOf(this.uri)) + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
-            "Request headers " + this.redactSensitiveHeaders(this.requestHeaders) + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
-            this.responseStatus + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
-            "Response headers " + this.redactSensitiveHeaders(this.responseHeaders) +
-            "is handled: " + this.isHandled + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
-            "is tracked: " + this.isTracked + ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
-            "do force close: " + this.doForceClose
-        ;
-    }
-
     ///.
     private String formatEndTime() {
 
@@ -257,37 +252,6 @@ public final class HttpExchange {
             Instant.ofEpochMilli(this.endTime),
             GenericUtils.DEFAULT_ZONE_ID
         ));
-    }
-
-    ///..
-    private String redactSensitiveHeaders(final Map<HttpHeader, String> headers) {
-
-        if(headers == null) return "null";
-        final MutableString mutableString = new MutableString(128);
-
-        mutableString.append('{');
-
-        for(final Entry<HttpHeader, String> header : headers.entrySet()) {
-
-            final HttpHeader key = header.getKey();
-
-            mutableString.append(key.name());
-            mutableString.append('=');
-
-            if(key.isSensitive()) mutableString.append(ApplicationProperties.EXCHANGE_LOG_REDACTED_VALUE);
-            else mutableString.append(GenericUtils.normalizedForObservability(header.getValue()));
-
-            mutableString.append(", ");
-        }
-
-        if(!headers.isEmpty()) {
-
-            mutableString.deleteLastCharUnsafe();
-            mutableString.deleteLastCharUnsafe();
-        }
-
-        mutableString.append('}');
-        return mutableString.toString();
     }
 
     ///

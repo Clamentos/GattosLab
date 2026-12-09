@@ -1,4 +1,4 @@
-package io.github.clamentos.gattoslab.server.http.exchange.components;
+package io.github.clamentos.gattoslab.server.http.handling.components;
 
 ///
 import java.util.Arrays;

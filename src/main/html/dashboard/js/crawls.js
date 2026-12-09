@@ -56,7 +56,7 @@ function onSubmitEvent(event) {
 
 function fetchAndRenderCrawls(startTimestamp, endTimestamp, isUnknown, userAgentPattern, pathPattern, domainPattern, remoteIpAddressPattern) {
 
-    document.getElementById("submit-loader").style = "display: inline-block";
+    document.getElementById("submit-loader").className = "loader-visible";
     document.getElementById("invocations-count").innerText = "Distinct paths: -";
     document.getElementById("user-agents-count").innerText = "Distinct user agents: -";
     document.getElementById("remote-ips-count").innerText = "Distinct remote IP addresses: -";
@@ -134,7 +134,7 @@ function fetchAndRenderCrawls(startTimestamp, endTimestamp, isUnknown, userAgent
         }
     })
     .catch(error_ => pushError(error_))
-    .finally(() => document.getElementById("submit-loader").style = "");
+    .finally(() => document.getElementById("submit-loader").className = "loader");
 }
 
 function appendCrawl(entry, table) {
@@ -157,23 +157,25 @@ function appendCrawl(entry, table) {
     tr.className = "table-data-row";
 
     domain.className = "table-data-elem";
-    domain.style = "width: 10%";
+    domain.style.width = "10%";
     domain.innerText = splits[0];
 
     uri.className = "table-data-elem";
-    uri.style = "width: 60%";
+    uri.style.width = "60%";
     uri.innerText = cleanObservabilityString(splits[1]);
 
     count.className = "table-data-elem";
-    count.style = "width: 5%; text-align: end";
+    count.style.width = "5%";
+    count.style.textAlign = "end";
     count.innerText = splits[2];
 
     lastInvocation.className = "table-data-elem";
-    lastInvocation.style = "width: 11%; text-align: center";
+    lastInvocation.style.width = "11%";
+    lastInvocation.style.textAlign = "center";
     lastInvocation.innerText = formatDate(new Date(Number.parseInt(splits[3])));
 
     httpStatuses.className = "table-data-elem";
-    httpStatuses.style = "width: 14%";
+    httpStatuses.style.width = "14%";
     httpStatuses.innerText = splits[4];
 
     const httpStatusesArray = splits[4].split(',');
@@ -191,12 +193,12 @@ function appendCrawl(entry, table) {
 
     switch(worst) {
 
-        case 1: tr.style = "color: #8be9fd"; break;
-        case 2: tr.style = "color: #f1fa8c"; break;
-        case 3: tr.style = "color: #ffb86c"; break;
-        case 4: tr.style = "color: #ff5555"; break;
+        case 1: tr.style.color = "#8be9fd"; break;
+        case 2: tr.style.color = "#f1fa8c"; break;
+        case 3: tr.style.color = "#ffb86c"; break;
+        case 4: tr.style.color = "#ff5555"; break;
 
-        default: tr.style = "color: #ffffff"; break;
+        default: tr.style.color = "#ffffff"; break;
     }
 
     table.appendChild(tr);
@@ -218,15 +220,18 @@ function appendRow(entry, table) {
     tr.className = "table-data-row";
 
     key.className = "table-data-elem";
-    key.style = "width: 84%; color: #ffffff";
+    key.style.width = "84%";
+    key.style.color = "#ffffff";
     key.innerText = cleanObservabilityString(splits[0]);
 
     count.className = "table-data-elem";
-    count.style = "width: 5%; text-align: end";
+    count.style.width = "5%";
+    count.style.textAlign = "end";
     count.innerText = splits[1];
 
     lastInvocation.className = "table-data-elem";
-    lastInvocation.style = "width: 11%; text-align: center";
+    lastInvocation.style.width = "11%";
+    lastInvocation.style.textAlign = "center";
     lastInvocation.innerText = formatDate(new Date(Number.parseInt(splits[2])));
 
     table.appendChild(tr);

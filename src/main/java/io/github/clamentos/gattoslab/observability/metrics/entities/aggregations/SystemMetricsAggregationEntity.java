@@ -21,8 +21,8 @@ public final class SystemMetricsAggregationEntity {
         "Sockets active",
         "Sockets opened",
         "Sockets closed",
-        "HTTP proxy pool idle",
-        "HTTP proxy pool busy",
+
+        "Connected IPs",
 
         "File reads",
         "File writes",
@@ -52,6 +52,7 @@ public final class SystemMetricsAggregationEntity {
         "classes",
         "ioResources",
         "ioUtilization",
+        "connectedIps",
         "garbageCollector",
         "cpuUtilization",
         "memoryUtilization",
@@ -65,8 +66,7 @@ public final class SystemMetricsAggregationEntity {
     private long sockets;                       // spot               (+-)  -> avg [count]
     private long socketsOpened;                 // spot               (+)   -> max [count]
     private long socketsClosed;                 // spot               (+)   -> max [count]
-    private long httpPoolIdle;                  // spot               (+-)  -> avg [bytes]
-    private long httpPoolBusy;                  // spot               (+-)  -> avg [bytes]
+    private long connectedIps;                  // spot               (+-)  -> avg [count]
     private long fileReads;                     // accumulate & reset (+-)  -> sum [count]
     private long fileWrites;                    // accumulate & reset (+-)  -> sum [count]
     private long socketReads;                   // accumulate & reset (+-)  -> sum [count]

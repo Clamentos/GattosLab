@@ -1,7 +1,6 @@
 package io.github.clamentos.gattoslab.observability.metrics;
 
 ///
-import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.observability.metrics.entities.SystemMetricsEntity;
 import io.github.clamentos.gattoslab.server.components.connection.ConnectionsTracker;
@@ -149,8 +148,6 @@ public final class SystemMetricsService implements Closeable {
                 this.logger.error("Could not get filesystem usage", exc);
             }
 
-            final Pair<Integer, Integer> httpPoolMetrics = this.connectionsTracker.getHttpPoolMetrics();
-
             return new SystemMetricsEntity(
 
                 now,
@@ -159,8 +156,7 @@ public final class SystemMetricsService implements Closeable {
                 this.connectionsTracker.getConnectionCount(),
                 this.connectionsTracker.getConnectionOpenedEventCount(),
                 this.connectionsTracker.getConnectionClosedEventCount(),
-                httpPoolMetrics.getA(),
-                httpPoolMetrics.getB(),
+                this.connectionsTracker.getConnectedIpCount(),
                 this.fileReads.getAndSet(0),
                 this.fileWrites.getAndSet(0),
                 this.socketReads.getAndSet(0),

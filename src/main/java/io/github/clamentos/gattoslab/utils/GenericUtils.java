@@ -5,9 +5,9 @@ import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
 import io.github.clamentos.gattoslab.exceptions.MalformedExchangeException;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpExchange;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpHeader;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpStatus;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpExchange;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpHeader;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpStatus;
 
 ///..
 import java.io.IOException;
@@ -61,6 +61,9 @@ public final class GenericUtils {
         "\r\n"
 
     ).getBytes(StandardCharsets.ISO_8859_1);
+
+    ///..
+    public static final byte[] HEX_DIGITS = new byte[]{'0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F'};
 
     ///..
     private static final String[] DATA_SIZE_UNITS = {"KiB", "MiB"};
@@ -277,7 +280,7 @@ public final class GenericUtils {
     }
 
     ///..
-    public static String[] splitHeader(final CharSequence rawHeader) throws IOException {
+    public static String[] splitHeader(final CharSequence rawHeader) throws MalformedExchangeException {
 
         final String[] header = new String[]{null, ""};
         final int length = rawHeader.length();

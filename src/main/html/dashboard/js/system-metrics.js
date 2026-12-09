@@ -14,14 +14,14 @@ const nextDayTime = todayTime + 86400000;
 
 document.getElementById("start-timestamp").value = today.toISOString().slice(0, 16);
 document.getElementById("end-timestamp").value = new Date(nextDayTime).toISOString().slice(0, 16);
-document.getElementById("submit-loader").style = "display: inline-block";
+document.getElementById("submit-loader").className = "loader-visible";
 
 fetchAndRenderSystemMetrics(todayTime, nextDayTime, defaultTimeResolution);
 
 function onSubmitEvent(event) {
 
     event.preventDefault();
-    document.getElementById("submit-loader").style = "display: inline-block";
+    document.getElementById("submit-loader").className = "loader-visible";
 
     for(const oldChart of activeCharts) {
 
@@ -69,5 +69,5 @@ function fetchAndRenderSystemMetrics(startTimestamp, endTimestamp, resolution) {
         }
     })
     .catch(error_ => pushError(error_))
-    .finally(() => document.getElementById("submit-loader").style = "");
+    .finally(() => document.getElementById("submit-loader").className = "loader");
 }

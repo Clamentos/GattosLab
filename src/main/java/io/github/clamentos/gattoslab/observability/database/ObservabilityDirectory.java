@@ -99,7 +99,7 @@ public final class ObservabilityDirectory<T extends Entity> {
     ///..
     public int deleteAll(final LocalDateTime boundaryDate) throws IOException {
 
-        try(final Stream<Path> files = Files.list(Path.of(this.toString()))) {
+        try(final Stream<Path> files = Files.list(directory)) {
 
             final String boundaryFilePath = this.composePath(boundaryDate).toString();
             final int[] counterReference = new int[]{0};

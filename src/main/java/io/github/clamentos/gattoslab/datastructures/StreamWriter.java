@@ -7,7 +7,6 @@ import io.github.clamentos.gattoslab.utils.GenericUtils;
 ///..
 import java.io.IOException;
 import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 
 ///
 public final class StreamWriter extends OutputStream {
@@ -17,7 +16,7 @@ public final class StreamWriter extends OutputStream {
     private final OutputStream outputStream;
 
     ///..
-    private int bufferLength;
+    private int bufferEnd;
     private int position;
     private int positionStart;
     private boolean isHttpChunkedMode;
@@ -28,7 +27,7 @@ public final class StreamWriter extends OutputStream {
         this.buffer = new byte[bufferSize];
         this.outputStream = outputStream;
 
-        this.bufferLength = bufferSize;
+        this.bufferEnd = bufferSize;
         this.position = 0;
         this.positionStart = 0;
         this.isHttpChunkedMode = false;
@@ -37,12 +36,16 @@ public final class StreamWriter extends OutputStream {
     ///
     public void startChunked() throws IOException {
 
+        if(this.isHttpChunkedMode) throw new IOException("HTTP chunked mode already active");
+        if(this.bufferEnd < 6) throw new IOException("Buffer size must be at least 6 to support HTTP chunked mode");
+
         this.flush();
 
         this.isHttpChunkedMode = true;
-        this.bufferLength = this.buffer.length - 2;
+        this.bufferEnd = this.buffer.length - 2;
 
-        final byte[] sizeChunk = (Integer.toHexString(this.bufferLength) + "\r\n").getBytes(StandardCharsets.ISO_8859_1);
+        final int correction = (32 - Integer.numberOfLeadingZeros(this.bufferEnd - 2) + 3) >>> 2;
+        final byte[] sizeChunk = this.sizeChunk(this.bufferEnd - 2 - correction);
 
         this.positionStart = sizeChunk.length;
         this.position = this.positionStart;
@@ -58,7 +61,7 @@ public final class StreamWriter extends OutputStream {
 
         if(this.position > this.positionStart) {
 
-            final byte[] sizeChunk = (Integer.toHexString(this.position - this.positionStart) + "\r\n").getBytes(StandardCharsets.ISO_8859_1);
+            final byte[] sizeChunk = this.sizeChunk(this.position - this.positionStart);
             final int amountOfPadding = this.positionStart - sizeChunk.length;
 
             for(int i = 0; i < amountOfPadding; i++) {
@@ -81,7 +84,7 @@ public final class StreamWriter extends OutputStream {
         this.outputStream.flush();
 
         this.isHttpChunkedMode = false;
-        this.bufferLength = this.buffer.length;
+        this.bufferEnd = this.buffer.length;
         this.positionStart = 0;
         this.position = 0;
     }
@@ -94,7 +97,7 @@ public final class StreamWriter extends OutputStream {
 
         while(true) {
 
-            int amountPossible = this.bufferLength - this.position;
+            int amountPossible = this.bufferEnd - this.position;
 
             while(amountPossible > 0 && dataIndex < length) {
 
@@ -115,7 +118,7 @@ public final class StreamWriter extends OutputStream {
 
         while(true) {
 
-            int amountPossible = this.bufferLength - this.position;
+            int amountPossible = this.bufferEnd - this.position;
 
             while(amountPossible > 0 && dataIndex < length) {
 
@@ -146,7 +149,7 @@ public final class StreamWriter extends OutputStream {
     ///..
     public void write(final char data) throws IOException {
 
-        if(this.position >= this.bufferLength) this.flush();
+        if(this.position >= this.bufferEnd) this.flush();
         this.buffer[this.position++] = (byte)data;
     }
 
@@ -154,7 +157,7 @@ public final class StreamWriter extends OutputStream {
     @Override
     public void write(final int data) throws IOException {
 
-        if(this.position >= this.bufferLength) this.flush();
+        if(this.position >= this.bufferEnd) this.flush();
         this.buffer[this.position++] = (byte)(data & 0x00_00_00_FF);
     }
 
@@ -166,9 +169,9 @@ public final class StreamWriter extends OutputStream {
 
         while(true) {
 
-            final int amount = Math.min(this.bufferLength - this.position, length - dataIndex);
-
+            final int amount = Math.min(this.bufferEnd - this.position, length - dataIndex);
             System.arraycopy(data, dataIndex + start, this.buffer, this.position, amount);
+
             dataIndex += amount;
             this.position += amount;
 
@@ -189,8 +192,33 @@ public final class StreamWriter extends OutputStream {
     @Override
     public void close() throws IOException {
 
-        this.flush();
+        if(this.isHttpChunkedMode) this.endChunked();
+        else this.flush();
+
         this.outputStream.close();
+    }
+
+    ///.
+    private byte[] sizeChunk(final int value) {
+
+        final int mag = (Integer.SIZE - Integer.numberOfLeadingZeros(value) + 3) >> 2;
+        final int chars = Math.max(mag, 1);
+        final byte[] buf = new byte[chars + 2];
+
+        int charPos = chars;
+        int val = value;
+
+        do {
+
+            buf[--charPos] = GenericUtils.HEX_DIGITS[val & 0x00_00_00_0F];
+            val >>>= 4;
+
+        } while(charPos > 0);
+
+        buf[buf.length - 2] = '\r';
+        buf[buf.length - 1] = '\n';
+
+        return buf;
     }
 
     ///

@@ -2,7 +2,9 @@ package io.github.clamentos.gattoslab.server.http;
 
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
+import io.github.clamentos.gattoslab.configuration.components.HttpProxy;
 import io.github.clamentos.gattoslab.datastructures.MutableString;
+import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
 import io.github.clamentos.gattoslab.exceptions.MalformedExchangeException;
 import io.github.clamentos.gattoslab.exceptions.ReadTooBigException;
@@ -14,12 +16,14 @@ import io.github.clamentos.gattoslab.server.components.Acceptor;
 import io.github.clamentos.gattoslab.server.components.SocketReader;
 import io.github.clamentos.gattoslab.server.components.connection.Connection;
 import io.github.clamentos.gattoslab.server.components.connection.ConnectionsTracker;
-import io.github.clamentos.gattoslab.server.http.exchange.Filter;
-import io.github.clamentos.gattoslab.server.http.exchange.Handler;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpExchange;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpHeader;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpMethod;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpStatus;
+import io.github.clamentos.gattoslab.server.components.connection.ProxyConnection;
+import io.github.clamentos.gattoslab.server.http.handling.Filter;
+import io.github.clamentos.gattoslab.server.http.handling.Handler;
+import io.github.clamentos.gattoslab.server.http.handling.components.HandlingMode;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpExchange;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpHeader;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpMethod;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpStatus;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
@@ -32,11 +36,10 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 
 ///..
-import javax.net.ServerSocketFactory;
 import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLServerSocket;
 
 ///
 public final class HttpServer extends Server {
@@ -61,6 +64,7 @@ public final class HttpServer extends Server {
     ///.
     private final Acceptor[] siteAcceptors;
     private final Acceptor[] dashboardAcceptors;
+    private final Acceptor[] privateProxyAcceptors;
 
     ///..
     private final ObservabilityService observabilityService;
@@ -90,8 +94,9 @@ public final class HttpServer extends Server {
         this.filter = filter;
         this.handler = handler;
 
-        this.siteAcceptors = this.createAcceptors(sslContext, applicationProperties.getSiteServers(), false);
-        this.dashboardAcceptors = this.createAcceptors(sslContext, applicationProperties.getDashboardServers(), true);
+        this.siteAcceptors = this.createAcceptors(sslContext, applicationProperties.getSiteServers(), HandlingMode.PUBLIC);
+        this.dashboardAcceptors = this.createAcceptors(sslContext, applicationProperties.getDashboardServers(), HandlingMode.DASHBOARD);
+        this.privateProxyAcceptors = this.createAcceptors(sslContext, applicationProperties.getHttpPrivateProxyServers());
 
         this.preliminaryTimeout = (int)ApplicationProperties.HTTP_SERVER_PRELIMINARY_READ_TIMEOUT.toMillis();
         this.keepAliveTimeout = (int)ApplicationProperties.HTTP_SERVER_KEEP_ALIVE_DURATION.toMillis();
@@ -105,6 +110,7 @@ public final class HttpServer extends Server {
 
             super.stopAcceptors(this.siteAcceptors, ApplicationProperties.ACCEPTORS_SHUTDOWN_TIMEOUT);
             super.stopAcceptors(this.dashboardAcceptors, ApplicationProperties.ACCEPTORS_SHUTDOWN_TIMEOUT);
+            super.stopAcceptors(this.privateProxyAcceptors, ApplicationProperties.ACCEPTORS_SHUTDOWN_TIMEOUT);
         }
 
         catch(final InterruptedException _) {
@@ -115,14 +121,14 @@ public final class HttpServer extends Server {
     }
 
     ///.
-    private void accept(final ServerSocket serverSocket, final boolean isDashboard) {
+    private void accept(final ServerSocket serverSocket, final HandlingMode handlingMode) {
 
         while(!super.isClosed.get()) {
 
             try {
 
                 final Socket client = serverSocket.accept();
-                GenericUtils.spawnVirtualThread("gattos-lab-http-handler", () -> this.handleConnection(client, isDashboard));
+                GenericUtils.spawnVirtualThread("gattos-lab-http-handler", () -> this.handleConnection(client, handlingMode));
             }
 
             catch(final IOException | RuntimeException exc) {
@@ -133,7 +139,7 @@ public final class HttpServer extends Server {
     }
 
     ///..
-    private void handleConnection(final Socket client, final boolean isDashboard) {
+    private void handleConnection(final Socket client, final HandlingMode handlingMode) {
 
         final Connection connection = this.connectionsTracker.createConnection(client);
         if(connection == null) return;
@@ -142,6 +148,7 @@ public final class HttpServer extends Server {
         final int lingerAmount = (int)ApplicationProperties.SOCKET_LINGER_DURATION.toSeconds();
 
         StreamWriter writer = null;
+        ProxyConnection proxyConnection = null;
         boolean doEnlargeReadTimeout = false;
 
         try {
@@ -160,14 +167,25 @@ public final class HttpServer extends Server {
             writer = new StreamWriter(client.getOutputStream(), ApplicationProperties.HTTP_SERVER_OUTPUT_BUFFER_SIZE);
             final MutableString lineBuffer = new MutableString(256);
 
-            while(connection.isValid() && reader.readLine(lineBuffer)) {
+            while(connection.isValid()) {
 
+                reader.readLine(lineBuffer);
                 this.observabilityService.requestStarted();
+
                 final HttpExchange exchange = this.parseRequest(remoteAddress, reader, writer, lineBuffer);
+                exchange.setProxyConnection(proxyConnection);
 
                 if(connection.getAge() <= 1) exchange.flagForClose();
-                if(this.filter.filter(exchange, isDashboard)) this.handler.handle(exchange);
-                if(exchange.isDoForceClose()) break;
+                if(this.filter.filter(exchange, handlingMode)) this.handler.handle(exchange);
+
+                final ProxyConnection proxyConnectionMaybe = exchange.getProxyConnection();
+                if(proxyConnectionMaybe != null) proxyConnection = proxyConnectionMaybe;
+
+                if(exchange.isDoForceClose()) {
+
+                    if(proxyConnection != null) proxyConnection.close();
+                    break;
+                }
 
                 final HttpStatus status = exchange.getResponseStatus();
 
@@ -195,6 +213,7 @@ public final class HttpServer extends Server {
             }
         }
 
+        super.connectionsTracker.closeConnection(proxyConnection);
         super.connectionsTracker.removeConnection(connection);
     }
 
@@ -217,13 +236,15 @@ public final class HttpServer extends Server {
         if(uri.isEmpty() || uri.charAt(0) != '/') throw new MalformedExchangeException("URI must start with /", GenericUtils.RESPONSE_FOR_MALFORMED);
 
         final Map<HttpHeader, String> headers = new EnumMap<>(HttpHeader.class);
+        reader.readLine(lineBuffer);
 
-        while(reader.readLine(lineBuffer) && !lineBuffer.isEmpty()) {
+        while(!lineBuffer.isEmpty()) {
 
             final String[] headerSplits = GenericUtils.splitHeader(lineBuffer);
             final HttpHeader header = HttpHeader.decode(headerSplits[0]);
 
             if(header != null) headers.put(header, headerSplits[1]);
+            reader.readLine(lineBuffer);
         }
 
         return new HttpExchange(rawRemoteIpAddress, HttpMethod.decode(firstLineSplits.get(0)), firstLineSplits.get(1), headers, reader, writer);
@@ -245,7 +266,7 @@ public final class HttpServer extends Server {
     }
 
     ///..
-    private Acceptor[] createAcceptors(final SSLContext sslContext, final Map<String, Integer> servers, final boolean isDashboard)
+    private Acceptor[] createAcceptors(final SSLContext sslContext, final Map<String, Integer> servers, final HandlingMode handlingMode)
     throws IOException {
 
         final Acceptor[] acceptors = new Acceptor[servers.size()];
@@ -253,36 +274,35 @@ public final class HttpServer extends Server {
 
         for(final Entry<String, Integer> server : servers.entrySet()) {
 
-            final String address = server.getKey();
-            final int port = server.getValue();
-            final boolean isSsl = port == 443 || port == 8443;
-            final ServerSocketFactory serverSocketFactory = isSsl ? sslContext.getServerSocketFactory() : ServerSocketFactory.getDefault();
-
-            super.logger.info("SSL for " + address + ":" + port + " is " + isSsl);
-
-            final ServerSocket serverSocket = serverSocketFactory.createServerSocket(
-
-                port,
-                ApplicationProperties.SERVER_SOCKET_ACCEPT_QUEUE_SIZE,
-                InetAddress.ofLiteral(address)
-            );
-
-            if(serverSocket instanceof final SSLServerSocket casted) {
-
-                casted.setEnabledProtocols(new String[] {"TLSv1.3"});
-
-                casted.setEnabledCipherSuites(new String[] {
-
-                    "TLS_AES_256_GCM_SHA384",
-                    "TLS_AES_128_GCM_SHA256",
-                    "TLS_CHACHA20_POLY1305_SHA256"
-                });
-            }
+            final ServerSocket serverSocket = super.createServerSocket(sslContext, new Pair<>(server.getKey(), server.getValue()), false);
 
             final Thread acceptorThread = GenericUtils.spawnVirtualThread(
 
-                "gattos-lab-" + (isDashboard ? "dashboard" : "site") + "-acceptor-task-" + i,
-                () -> this.accept(serverSocket, isDashboard)
+                "gattos-lab-" + handlingMode + "-acceptor-task-" + i,
+                () -> this.accept(serverSocket, handlingMode)
+            );
+
+            acceptors[i] = new Acceptor(serverSocket, acceptorThread);
+            i++;
+        }
+
+        return acceptors;
+    }
+
+    ///..
+    private Acceptor[] createAcceptors(final SSLContext sslContext, final Set<HttpProxy> servers) throws IOException {
+
+        final Acceptor[] acceptors = new Acceptor[servers.size()];
+        int i = 0;
+
+        for(final HttpProxy server : servers) {
+
+            final ServerSocket serverSocket = super.createServerSocket(sslContext, server.getListeningAddress(), false);
+
+            final Thread acceptorThread = GenericUtils.spawnVirtualThread(
+
+                "gattos-lab-" + HandlingMode.PRIVATE_PROXY + "-acceptor-task-" + i,
+                () -> this.accept(serverSocket, HandlingMode.PRIVATE_PROXY)
             );
 
             acceptors[i] = new Acceptor(serverSocket, acceptorThread);

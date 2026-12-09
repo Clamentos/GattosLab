@@ -1,7 +1,7 @@
 function onSubmitEvent(event) {
 
     event.preventDefault();
-    document.getElementById("submit-loader").style = "display: inline-block";
+    document.getElementById("submit-loader").className = "loader-visible"
 
     fetch("/api/authentication/login", {
 
@@ -25,5 +25,5 @@ function onSubmitEvent(event) {
         }
     })
     .catch(error_ => pushError(error_))
-    .finally(() => document.getElementById("submit-loader").style = "");
+    .finally(() => document.getElementById("submit-loader").className = "loader");
 }

@@ -31,14 +31,17 @@ public class SiteCollapser {
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
 
     ///
-    public static void main(final String[] args) throws IOException, InterruptedException {
+    public static void main() throws IOException, InterruptedException {
 
         simpleLog("SiteCollapser BEGIN");
 
-        int exitCode = collapse(Path.of("./src/main/html/site"), Path.of("./site"));
+        int exitCode = collapse(Path.of("./src/main/html/site"), Path.of("./site/public"));
         if(exitCode != 0) System.exit(1);
 
-        exitCode = collapse(Path.of("./src/main/html/dashboard"), Path.of("./dashboard"));
+        exitCode = collapse(Path.of("./src/main/html/dashboard"), Path.of("./site/dashboard"));
+        if(exitCode != 0) System.exit(1);
+
+        exitCode = collapse(Path.of("./src/main/html/mta-sts"), Path.of("./site/mta-sts"));
         if(exitCode != 0) System.exit(1);
 
         simpleLog("SiteCollapser END");
@@ -66,7 +69,7 @@ public class SiteCollapser {
 
         final ProcessBuilder processBuilder = new ProcessBuilder(
 
-            "html-minifier-next",
+            "/usr/bin/html-minifier-next",
             "--input-dir", INTERMEDIATE.toString(),
             "--output-dir", destination.toString(),
             "--config-file=./resources/minifier-config.json"

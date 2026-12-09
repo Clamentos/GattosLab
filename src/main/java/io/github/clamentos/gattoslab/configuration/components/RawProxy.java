@@ -15,12 +15,13 @@ import lombok.Getter;
 @Getter
 
 ///
-public class RawProxy {
+public final class RawProxy {
 
     ///
     private final Pair<String, Integer> listeningAddress;
     private final Pair<String, Integer> destinationAddress;
     private final int keepAliveDuration;
+    private final boolean isSsl;
 
     ///
     @Override

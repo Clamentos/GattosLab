@@ -26,8 +26,7 @@ public final class SystemMetricsEntity implements Entity {
     private final long sockets;
     private final long socketsOpened;
     private final long socketsClosed;
-    private final long httpPoolIdle;
-    private final long httpPoolBusy;
+    private final long connectedIps;
     private final long fileReads;
     private final long fileWrites;
     private final long socketReads;
@@ -59,9 +58,7 @@ public final class SystemMetricsEntity implements Entity {
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
         writer.write(Long.toString(this.socketsClosed));
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
-        writer.write(Long.toString(this.httpPoolIdle));
-        writer.write(ApplicationProperties.FIELD_SEPARATOR);
-        writer.write(Long.toString(this.httpPoolBusy));
+        writer.write(Long.toString(this.connectedIps));
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
         writer.write(Long.toString(this.fileReads));
         writer.write(ApplicationProperties.FIELD_SEPARATOR);

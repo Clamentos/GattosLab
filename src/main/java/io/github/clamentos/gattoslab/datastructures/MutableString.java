@@ -8,6 +8,30 @@ import java.util.Arrays;
 public final class MutableString implements CharSequence {
 
     ///
+    private static final byte[] ISO_8859_1_LOWERCASE_LUT = new byte[256];
+
+    ///..
+    static {
+
+        for(int i = 0; i < ISO_8859_1_LOWERCASE_LUT.length; i++) {
+
+            if(
+                (i >= 0x41 && i <= 0x5A) ||
+                ((i & 0x00_00_00_FF) >= 0xC0 && (i & 0x00_00_00_FF) <= 0xD6) ||
+                ((i & 0x00_00_00_FF) >= 0xD8 && (i & 0x00_00_00_FF) <= 0xDE)
+            ) {
+
+                ISO_8859_1_LOWERCASE_LUT[i] = (byte)(i + 0x00_00_00_20);
+            }
+
+            else {
+
+                ISO_8859_1_LOWERCASE_LUT[i] = (byte)(i & 0x00_00_00_FF);
+            }
+        }
+    }
+
+    ///.
     private byte[] characters;
     private int index;
 
@@ -30,7 +54,7 @@ public final class MutableString implements CharSequence {
 
         if(this.index >= this.characters.length) {
 
-            this.characters = Arrays.copyOf(this.characters, (this.characters.length * 2) + 1);
+            this.characters = Arrays.copyOf(this.characters, (this.characters.length << 1) + 1);
         }
 
         this.characters[this.index++] = character;
@@ -46,8 +70,6 @@ public final class MutableString implements CharSequence {
     public void append(final CharSequence charSequence) {
 
         final int length = charSequence.length();
-        if(length == 0) return;
-
         this.grow(length);
 
         for(int i = 0; i < length; i++) {
@@ -60,9 +82,8 @@ public final class MutableString implements CharSequence {
     public void append(final byte[] characters) {
 
         final int length = characters.length;
-        if(length == 0) return;
-
         this.grow(length);
+
         System.arraycopy(characters, 0, this.characters, this.index, length);
         this.index += length;
     }
@@ -74,9 +95,9 @@ public final class MutableString implements CharSequence {
     }
 
     ///..
-    public void deleteLastCharUnsafe() {
+    public void deleteLastCharsUnsafe(final int amount) {
 
-        this.index--;
+        this.index -= amount;
     }
 
     ///..
@@ -84,16 +105,7 @@ public final class MutableString implements CharSequence {
 
         for(int i = 0; i < this.index; i++) {
 
-            final byte character = this.characters[i];
-
-            if(
-                (character >= 0x41 && character <= 0x5A) ||
-                ((character & 0x00_00_00_FF) >= 0xC0 && (character & 0x00_00_00_FF) <= 0xD6) ||
-                ((character & 0x00_00_00_FF) >= 0xD8 && (character & 0x00_00_00_FF) <= 0xDE)
-            ) {
-
-                this.characters[i] = (byte)(character + 0x20);
-            }
+            this.characters[i] = ISO_8859_1_LOWERCASE_LUT[this.characters[i]];
         }
 
         return this.toString();

@@ -13,7 +13,7 @@
     box-shadow: 0px 0px 12px #bd93f9bf;
 }
 
-.card-header {
+.card-header, .card-header-bright, .card-header-dark {
 
     display: flex;
     justify-content: center;
@@ -21,6 +21,16 @@
     background-color: #0e0f13;
     height: 280px;
     overflow: hidden;
+}
+
+.card-header-bright {
+
+    background-color: #ffffff;
+}
+
+.card-header-dark {
+
+    background-color: #040404;
 }
 
 .card-description {
@@ -55,11 +65,16 @@
     height: 420px;
 }
 
-.card-title {
+.card-title, .card-title-centered {
 
     padding-bottom: 30px;
     text-shadow: 0px 3px #bd93f9;
     font-size: 45px;
+}
+
+.card-title-centered {
+
+    text-align: center;
 }
 
 .card-footer-container {

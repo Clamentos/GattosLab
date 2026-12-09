@@ -28,12 +28,31 @@ public final class LoggerRoot implements Closeable {
 
     ///..
     private static final int SLEEP_NANOS = 100_000;
-    private static final LoggerRoot INSTANCE = new LoggerRoot();
+    private static LoggerRoot INSTANCE;
+
+    ///..
+    static {
+
+        try {
+
+            INSTANCE = new LoggerRoot();
+        }
+
+        catch(final IOException | RuntimeException exc) {
+
+            exc.printStackTrace();
+            System.exit(1);
+        }
+    }
 
     ///.
     @Getter
+    private final ApplicationProperties applicationProperties;
+
+    @Getter
     private final ObservabilityDirectory<LogEvent> logsDirectory;
 
+    ///..
     private final Siphon<LogEvent> primarySiphon;
     private final Siphon<LogEvent> secondarySiphon;
     private final AtomicReference<Siphon<LogEvent>> currentSiphonReference;
@@ -42,9 +61,10 @@ public final class LoggerRoot implements Closeable {
     private final Thread drainWorker;
 
     ///
-    private LoggerRoot() {
+    private LoggerRoot() throws IOException, IllegalArgumentException {
 
-        this.logsDirectory = new ObservabilityDirectory<>(null, ApplicationProperties.LOGS_FILE_PATH_TEMPLATE);
+        this.applicationProperties = new ApplicationProperties();
+        this.logsDirectory = new ObservabilityDirectory<>(null, this.applicationProperties.getLogsFilePathTemplate());
 
         this.primarySiphon = new Siphon<>(LogEvent.class, ApplicationProperties.LOG_SIPHON_CAPACITY, LogEvent::new, this::drainSiphonTask);
         this.secondarySiphon = new Siphon<>(LogEvent.class, ApplicationProperties.LOG_SIPHON_CAPACITY, LogEvent::new, this::drainSiphonTask);

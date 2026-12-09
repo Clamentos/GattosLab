@@ -29,7 +29,7 @@
 
                 <div class = "nav-item">
 
-                    <button class = "logout-button" onclick = "logout('../login.html')">
+                    <button class = "logout-button" id = "logout-button">
                         <img src = "../images/logout-img.svg" alt = ""/>
                         <div id = "logout-text">Logout</div>
                     </button>
@@ -48,7 +48,7 @@
 
             <div class = "default-container">
 
-                <form class = "form-container" onsubmit = "onSubmitEvent(event)">
+                <form class = "form-container" id = "search-form">
 
                     <div class = "form-input-group">
 
@@ -95,12 +95,12 @@
                     </div>
 
                     <button class = "form-button" type = "submit">Filter</button>
-                    <div class = "loader" id = "submit-loader" style = "display: none"></div>
+                    <div class = "loader" id = "submit-loader"></div>
 
                 </form>
 
-                <div style = "width: 100%;">
-                    <button class = "icon-button" onclick = "toggleVisibility('RequestsRateChart')">
+                <div class = "chart-container">
+                    <button class = "icon-button" id = "request-rate-chart">
                         <img id = "RequestsRateChart-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "RequestsRateChart-icon-up" src = "../images/caret-up.svg" alt = ""/>
                     </button>
@@ -108,8 +108,8 @@
                     <canvas class = "chartjs-canvas" id = "RequestsRateChart"></canvas>
                 </div>
 
-                <div style = "width: 100%;">
-                    <button class = "icon-button" onclick = "toggleVisibility('RequestLatencyChart')">
+                <div class = "chart-container">
+                    <button class = "icon-button" id = "request-latency-chart">
                         <img id = "RequestLatencyChart-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "RequestLatencyChart-icon-up" src = "../images/caret-up.svg" alt = ""/>
                     </button>
@@ -124,6 +124,13 @@
         </main>
 
     </body>
+
+    <script>
+        document.getElementById("logout-button").addEventListener("click", () => logout('../login.html'));
+        document.getElementById("search-form").addEventListener("submit", () => onSubmitEvent(event));
+        document.getElementById("request-rate-chart").addEventListener("click", () => toggleVisibility('RequestsRateChart'));
+        document.getElementById("request-latency-chart").addEventListener("click", () => toggleVisibility('RequestLatencyChart'));
+    </script>
 
     <script src = "../js/error.js" module></script>
     <script src = "../js/logout.js" module></script>

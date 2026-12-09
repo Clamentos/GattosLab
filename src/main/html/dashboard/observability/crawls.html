@@ -13,8 +13,33 @@
         <link rel = "stylesheet" href = "../../site/css/loader.css"/>
         <link rel = "stylesheet" href = "../../site/css/logout.css"/>
 
-        <link rel = "icon" type = "image/x-icon" href = "../favicon.ico"/>
+        <style>
 
+            #invocations-table-header > div:nth-child(1) {
+
+                width: 10%;
+                border-left: none;
+            }
+
+            #invocations-table-header > div:nth-child(2) { width: 60%; }
+            #invocations-table-header > div:nth-child(3) { width: 5%; }
+            #invocations-table-header > div:nth-child(4) { width: 11%; }
+            #invocations-table-header > div:nth-child(5) { width: 14%; }
+
+            .secondary-table-header > div:nth-child(1) {
+
+                width: 84%;
+                border-left: none;
+            }
+
+            .secondary-table-header > div:nth-child(2) { width: 5%; }
+            .secondary-table-header > div:nth-child(3) { width: 11%; }
+
+            #invocations-count { padding-left: 10px; }
+
+        </style>
+
+        <link rel = "icon" type = "image/x-icon" href = "../favicon.ico"/>
         <title>Gatto's Lab - Crawls</title>
 
     </head>
@@ -29,7 +54,7 @@
 
                 <div class = "nav-item">
 
-                    <button class = "logout-button" onclick = "logout('../login.html')">
+                    <button class = "logout-button" id = "logout-button">
                         <img src = "../images/logout-img.svg" alt = ""/>
                         <div id = "logout-text">Logout</div>
                     </button>
@@ -48,7 +73,7 @@
 
             <div class = "default-container">
 
-                <form class = "form-container" onsubmit = "onSubmitEvent(event)">
+                <form class = "form-container" id = "search-form">
 
                     <div class = "form-input-group">
 
@@ -139,27 +164,27 @@
                     </div>
 
                     <button class = "form-button" type = "submit">Filter</button>
-                    <div class = "loader" id = "submit-loader" style = "display: none"></div>
+                    <div class = "loader" id = "submit-loader"></div>
 
                 </form>
 
                 <div class = "table-container">
 
-                    <button class = "icon-button" onclick = "toggleVisibility('invocations-table')">
+                    <button class = "icon-button" id = "invocations-table-toggle">
                         <img id = "invocations-table-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "invocations-table-icon-up" src = "../images/caret-up.svg" alt = ""/>
                     </button>
 
-                    <strong id = "invocations-count" style = "padding-left: 10px"></strong>
+                    <strong id = "invocations-count"></strong>
 
                     <div class = "narrow-table" id = "invocations-table">
 
-                        <div class = "table-header-row">
-                            <div style = "width: 10%; border-left: none">Domain</div>
-                            <div style = "width: 60%">Path</div>
-                            <div style = "width: 5%">Count</div>
-                            <div style = "width: 11%">Last invocation</div>
-                            <div style = "width: 14%">Statuses</div>
+                        <div class = "table-header-row" id = "invocations-table-header">
+                            <div>Domain</div>
+                            <div>Path</div>
+                            <div>Count</div>
+                            <div>Last invocation</div>
+                            <div>Statuses</div>
                         </div>
 
                         <div class = "table-data" id = "invocations-table-hook"></div>
@@ -170,7 +195,7 @@
 
                 <div class = "table-container">
 
-                    <button class = "icon-button" onclick = "toggleVisibility('user-agents-table')">
+                    <button class = "icon-button" id = "user-agents-table-toggle">
                         <img id = "user-agents-table-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "user-agents-table-icon-up" src = "../images/caret-up.svg" alt = ""/>
                     </button>
@@ -179,10 +204,10 @@
 
                     <div class = "narrow-table" id = "user-agents-table">
 
-                        <div class = "table-header-row">
-                            <div style = "width: 84%; border-left: none">User agent</div>
-                            <div style = "width: 5%">Count</div>
-                            <div style = "width: 11%">Last invocation</div>
+                        <div class = "table-header-row secondary-table-header">
+                            <div>User agent</div>
+                            <div>Count</div>
+                            <div>Last invocation</div>
                         </div>
 
                         <div class = "table-data" id = "user-agents-table-hook"></div>
@@ -193,7 +218,7 @@
 
                 <div class = "table-container">
 
-                    <button class = "icon-button" onclick = "toggleVisibility('remote-ips-table')">
+                    <button class = "icon-button" id = "remote-ips-table-toggle">
                         <img id = "remote-ips-table-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "remote-ips-table-icon-up" src = "../images/caret-up.svg" alt = ""/>
                     </button>
@@ -202,10 +227,10 @@
 
                     <div class = "narrow-table" id = "remote-ips-table">
 
-                        <div class = "table-header-row">
-                            <div style = "width: 84%; border-left: none">Remote IP address</div>
-                            <div style = "width: 5%">Count</div>
-                            <div style = "width: 11%">Last invocation</div>
+                        <div class = "table-header-row secondary-table-header">
+                            <div>Remote IP address</div>
+                            <div>Count</div>
+                            <div>Last invocation</div>
                         </div>
 
                         <div class = "table-data" id = "remote-ips-table-hook"></div>
@@ -221,6 +246,14 @@
         </main>
 
     </body>
+
+    <script>
+        document.getElementById("logout-button").addEventListener("click", () => logout('../login.html'));
+        document.getElementById("search-form").addEventListener("submit", () => onSubmitEvent(event));
+        document.getElementById("invocations-table-toggle").addEventListener("click", () => toggleVisibility('invocations-table'));
+        document.getElementById("user-agents-table-toggle").addEventListener("click", () => toggleVisibility('user-agents-table'));
+        document.getElementById("remote-ips-table-toggle").addEventListener("click", () => toggleVisibility('remote-ips-table'));
+    </script>
 
     <script src = "../js/error.js" module></script>
     <script src = "../js/logout.js" module></script>

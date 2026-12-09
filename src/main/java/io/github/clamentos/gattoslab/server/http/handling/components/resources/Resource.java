@@ -1,4 +1,4 @@
-package io.github.clamentos.gattoslab.server.http.exchange.components.resources;
+package io.github.clamentos.gattoslab.server.http.handling.components.resources;
 
 ///
 import io.github.clamentos.gattoslab.security.components.AuthorizationAction;

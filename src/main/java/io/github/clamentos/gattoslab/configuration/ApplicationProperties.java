@@ -4,8 +4,8 @@ package io.github.clamentos.gattoslab.configuration;
 import io.github.clamentos.gattoslab.configuration.components.HttpProxy;
 import io.github.clamentos.gattoslab.configuration.components.RawProxy;
 import io.github.clamentos.gattoslab.datastructures.Pair;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpHeader;
-import io.github.clamentos.gattoslab.server.http.exchange.components.HttpMethod;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpHeader;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpMethod;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
@@ -19,7 +19,6 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -43,16 +42,6 @@ public final class ApplicationProperties {
     public static final char LOG_SQUASH_COUNTS_CHAR = '#';
     public static final String FINGERPRINT_SEPARATOR = " >> ";
     public static final String EXCHANGE_STRING_SEPARATOR = " >> ";
-
-    ///..
-    public static final String RATE_LIMIT_REPLENISH_CRON = "s1";
-    public static final String SQUASHING_LOGGER_LOG_CRON = "m1";
-    public static final String SESSION_SERVICE_MAINTENANCE_CRON = "m1";
-    public static final String SYSTEM_METRICS_POLL_CRON = "s5";
-    public static final String REQUEST_METRICS_DRAIN_CRON = "s5";
-    public static final String OBSERVABILITY_RETENTION_CRON = "m1";
-    public static final String SERVER_REGENERATION_CRON = "h24";
-    public static final String BLOCKLIST_GENERATION_CRON = "h4";
 
     ///..
     public static final Duration ACCEPTORS_SHUTDOWN_TIMEOUT = Duration.ofSeconds(2);
@@ -87,15 +76,7 @@ public final class ApplicationProperties {
     public static final String EXCHANGE_LOG_REDACTED_VALUE = "<redacted>";
 
     ///..
-    public static final Path LOGS_FILE_PATH_TEMPLATE = Path.of("./observability/logs/logs.log");
-    public static final Path REQUEST_METRICS_FILE_PATH_TEMPLATE = Path.of("./observability/request/request_metrics.log");
-    public static final Path SYSTEM_METRICS_FILE_PATH_TEMPLATE = Path.of("./observability/system/system_metrics.log");
-
-    ///..
-    public static final Path PID_FILE_PATH = Path.of("./pid.txt");
-    public static final Path PROPERTIES_PATH = Path.of("./properties");
-    public static final Path IPV4_BLOCKLIST_PATH = Path.of("./observability/blocklist/ipv4s.txt");
-    public static final Path IPV6_BLOCKLIST_PATH = Path.of("./observability/blocklist/ipv6s.txt");
+    public static final int RESOURCES_SUBPATH_INDEX = 3;
 
     ///..
     public static final int MAX_OBSERVABILITY_POLL_ATTEMPTS = 1000;
@@ -156,16 +137,16 @@ public final class ApplicationProperties {
     public static final Map<HttpHeader, String> EXTRA_HEADERS = Map.of(
 
         HttpHeader.CACHE_CONTROL, "no-cache",
-        HttpHeader.CONTENT_SECURITY_POLICY, "require-trusted-types-for 'script'",
-        HttpHeader.X_FRAME_OPTIONS, "SAMEORIGIN",
+        HttpHeader.CONTENT_SECURITY_POLICY, "default-src 'none'",
         HttpHeader.STRICT_TRANSPORT_SECURITY, "max-age=63072000; includeSubDomains",
+        HttpHeader.X_FRAME_OPTIONS, "SAMEORIGIN",
         HttpHeader.X_CONTENT_TYPE_OPTIONS, "nosniff"
     );
 
     public static final Map<HttpHeader, String> GZIP_CACHE_HEADERS = Map.of(
 
         HttpHeader.CONTENT_ENCODING, "gzip",
-        HttpHeader.CACHE_CONTROL, "max-age=" + Duration.ofDays(7) + ", public"
+        HttpHeader.CACHE_CONTROL, "max-age=" + Duration.ofDays(7).toSeconds() + ", public"
     );
 
     public static final Map<HttpHeader, String> CORS_HEADERS = Map.of(
@@ -195,24 +176,35 @@ public final class ApplicationProperties {
     private final Duration observabilityRetention;
 
     ///..
-    private final Set<HttpProxy> httpProxyServers;
-    private final Set<String> httpProxyAuthExclusions;
-
-    ///..
+    private final Set<HttpProxy> httpPublicProxyServers;
+    private final Set<HttpProxy> httpPrivateProxyServers;
     private final Set<RawProxy> tcpServers;
 
     ///..
     private final int rateLimitAmount;
     private final Set<String> illegalPathContains;
+    private final Path logsFilePathTemplate;
+    private final Path requestMetricsFilePathTemplate;
+    private final Path systemMetricsFilePathTemplate;
+    private final Path ipv4BlocklistPath;
+    private final Path ipv6BlocklistPath;
+
+    ///..
+    private final String rateLimitReplenishCron;
+    private final String squashingLoggerLogCron;
+    private final String sessionServiceMaintenanceCron;
+    private final String systemMetricsPollCron;
+    private final String requestMetricsDrainPoll;
+    private final String observabilityRetentionCron;
+    private final String serverRegenerationCron;
+    private final String blocklistGenerationCron;
 
     ///
-    public ApplicationProperties(final String environment) throws IOException, IllegalArgumentException {
+    public ApplicationProperties() throws IOException, IllegalArgumentException {
 
-        final String fileName = "application-" + String.valueOf(environment).toLowerCase(Locale.US) + ".properties";
-        final Path path = Path.of(PROPERTIES_PATH.toString(), fileName);
         final Properties properties = new Properties();
 
-        try(final InputStream propertiesFile = Files.newInputStream(path, StandardOpenOption.READ)) {
+        try(final InputStream propertiesFile = Files.newInputStream(Path.of(System.getenv("profilePath")), StandardOpenOption.READ)) {
 
             properties.load(propertiesFile);
         }
@@ -233,14 +225,28 @@ public final class ApplicationProperties {
         if(observabilityRetentionDays <= 0) throw new IllegalArgumentException("Observability retention days must be greater than 0");
         this.observabilityRetention = Duration.ofDays(observabilityRetentionDays);
 
-        this.httpProxyServers = this.parseHttpProxies(this.resolveProperty(properties, "httpProxyServers", String.class, true));
-        this.httpProxyAuthExclusions = this.parseSet(this.resolveProperty(properties, "httpProxyAuthExclusions", String.class, true));
-        this.tcpServers = this.parseProxies(this.resolveProperty(properties, "tcpServers", String.class, true));
+        this.httpPublicProxyServers = this.parsePublicHttpProxies(this.resolveProperty(properties, "httpPublicProxyServers", String.class, true));
+        this.httpPrivateProxyServers = this.parsePrivateHttpProxies(this.resolveProperty(properties, "httpPrivateProxyServers", String.class, true));
+        this.tcpServers = this.parseTcpProxies(this.resolveProperty(properties, "tcpServers", String.class, true));
 
         this.rateLimitAmount = this.resolveProperty(properties, "rateLimitAmount", Integer.class, false);
         if(this.rateLimitAmount <= 0) throw new IllegalArgumentException("Rate limit amount must be greater than 0");
 
         this.illegalPathContains = this.parseSet(this.resolveProperty(properties, "illegalPathContains", String.class, true));
+        this.logsFilePathTemplate = Path.of(this.resolveProperty(properties, "logsFilePathTemplate", String.class, false));
+        this.requestMetricsFilePathTemplate = Path.of(this.resolveProperty(properties, "requestMetricsFilePathTemplate", String.class, false));
+        this.systemMetricsFilePathTemplate = Path.of(this.resolveProperty(properties, "systemMetricsFilePathTemplate", String.class, false));
+        this.ipv4BlocklistPath = Path.of(this.resolveProperty(properties, "ipv4BlocklistPath", String.class, false));
+        this.ipv6BlocklistPath = Path.of(this.resolveProperty(properties, "ipv6BlocklistPath", String.class, false));
+
+        this.rateLimitReplenishCron = this.resolveProperty(properties, "rateLimitReplenishCron", String.class, false);
+        this.squashingLoggerLogCron = this.resolveProperty(properties, "squashingLoggerLogCron", String.class, false);
+        this.sessionServiceMaintenanceCron = this.resolveProperty(properties, "sessionServiceMaintenanceCron", String.class, false);
+        this.systemMetricsPollCron = this.resolveProperty(properties, "systemMetricsPollCron", String.class, false);
+        this.requestMetricsDrainPoll = this.resolveProperty(properties, "requestMetricsDrainPoll", String.class, false);
+        this.observabilityRetentionCron = this.resolveProperty(properties, "observabilityRetentionCron", String.class, false);
+        this.serverRegenerationCron = this.resolveProperty(properties, "serverRegenerationCron", String.class, false);
+        this.blocklistGenerationCron = this.resolveProperty(properties, "blocklistGenerationCron", String.class, false);
     }
 
     ///
@@ -298,7 +304,7 @@ public final class ApplicationProperties {
     }
 
     ///..
-    private Set<HttpProxy> parseHttpProxies(final String data) {
+    private Set<HttpProxy> parsePublicHttpProxies(final String data) {
 
         if(data == null || data.isEmpty()) return Set.of();
 
@@ -309,16 +315,15 @@ public final class ApplicationProperties {
         for(int i = 0; i < length; i++) {
 
             final List<String> components = GenericUtils.fastSplit(splits.get(i), FIELD_SEPARATOR);
-            if(components.size() != 5) throw new IllegalArgumentException("HTTP proxies must be composed of 5 components");
+            if(components.size() != 4) throw new IllegalArgumentException("Public HTTP proxies must be composed of 4 components");
 
-            final int keepAliveDuration = Integer.parseInt(components.get(4));
+            final int keepAliveDuration = Integer.parseInt(components.get(3));
             if(keepAliveDuration < 0) throw new IllegalArgumentException("HTTP proxy keep alive duration cannot be negative");
 
             proxies.add(new HttpProxy(
 
                 components.get(0),
                 new Pair<>(components.get(1), this.parseAndValidatePort(components.get(2))),
-                Boolean.parseBoolean(components.get(3)),
                 keepAliveDuration
             ));
         }
@@ -327,7 +332,36 @@ public final class ApplicationProperties {
     }
 
     ///..
-    private Set<RawProxy> parseProxies(final String data) {
+    private Set<HttpProxy> parsePrivateHttpProxies(final String data) {
+
+        if(data == null || data.isEmpty()) return Set.of();
+
+        final List<String> splits = GenericUtils.fastSplit(data, ARRAY_SEPARATOR);
+        final int length = splits.size();
+        final Set<HttpProxy> proxies = HashSet.newHashSet(length);
+
+        for(int i = 0; i < length; i++) {
+
+            final List<String> components = GenericUtils.fastSplit(splits.get(i), FIELD_SEPARATOR);
+            if(components.size() != 6) throw new IllegalArgumentException("Private HTTP proxies must be composed of 6 components");
+
+            final int keepAliveDuration = Integer.parseInt(components.get(5));
+            if(keepAliveDuration < 0) throw new IllegalArgumentException("HTTP proxy keep alive duration cannot be negative");
+
+            proxies.add(new HttpProxy(
+
+                new Pair<>(components.get(0), this.parseAndValidatePort(components.get(1))),
+                new Pair<>(components.get(2), this.parseAndValidatePort(components.get(3))),
+                Boolean.parseBoolean(components.get(4)),
+                keepAliveDuration
+            ));
+        }
+
+        return proxies;
+    }
+
+    ///..
+    private Set<RawProxy> parseTcpProxies(final String data) {
 
         if(data == null || data.isEmpty()) return Set.of();
 
@@ -338,7 +372,7 @@ public final class ApplicationProperties {
         for(int i = 0; i < length; i++) {
 
             final List<String> components = GenericUtils.fastSplit(splits.get(i), FIELD_SEPARATOR);
-            if(components.size() != 5) throw new IllegalArgumentException("TCP proxies must be composed of 5 components");
+            if(components.size() != 6) throw new IllegalArgumentException("TCP proxies must be composed of 6 components");
 
             final int keepAliveDuration = Integer.parseInt(components.get(4));
             if(keepAliveDuration < 0) throw new IllegalArgumentException("TCP proxy keep alive duration cannot be negative");
@@ -347,7 +381,8 @@ public final class ApplicationProperties {
 
                 new Pair<>(components.get(0), this.parseAndValidatePort(components.get(1))),
                 new Pair<>(components.get(2), this.parseAndValidatePort(components.get(3))),
-                keepAliveDuration
+                keepAliveDuration,
+                Boolean.parseBoolean(components.get(5))
             ));
         }
 

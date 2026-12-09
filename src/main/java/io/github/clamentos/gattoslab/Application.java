@@ -11,17 +11,13 @@ import io.github.clamentos.gattoslab.scheduling.BatchScheduler;
 import io.github.clamentos.gattoslab.security.SessionService;
 import io.github.clamentos.gattoslab.server.ServerContainer;
 import io.github.clamentos.gattoslab.server.components.connection.ConnectionsTracker;
-import io.github.clamentos.gattoslab.server.http.exchange.ExceptionHandler;
-import io.github.clamentos.gattoslab.server.http.exchange.Filter;
-import io.github.clamentos.gattoslab.server.http.exchange.Handler;
-import io.github.clamentos.gattoslab.server.http.exchange.ResourceMappings;
+import io.github.clamentos.gattoslab.server.http.handling.Filter;
+import io.github.clamentos.gattoslab.server.http.handling.Handler;
+import io.github.clamentos.gattoslab.server.http.handling.ResourceMappings;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
 
 ///
@@ -30,12 +26,16 @@ public class Application {
     ///
     private static final Logger logger = new Logger();
 
+    ///..
+    private static ResourceMappings resourceMappingsForTests;
+    private static ShutdownHook shutdownHookForTests;
+
     ///
-    public static void main(final String[] args) {
+    public static void main() {
 
         try {
 
-            start(args);
+            start();
         }
 
         catch(final GeneralSecurityException | IOException | RuntimeException exc) {
@@ -45,30 +45,28 @@ public class Application {
     }
 
     ///
-    public static void start(final String[] args) throws GeneralSecurityException, IOException {
+    public static void start() throws GeneralSecurityException, IOException {
 
         final String pid = Long.toString(ProcessHandle.current().pid());
-
         logger.info("Starting Gatto's Lab with pid '" + pid + "'");
-        Files.write(ApplicationProperties.PID_FILE_PATH, pid.getBytes(StandardCharsets.ISO_8859_1), StandardOpenOption.CREATE);
 
         final ShutdownHook shutdownHook = new ShutdownHook();
 
         shutdownHook.add(LoggerRoot.getInstance());
         Runtime.getRuntime().addShutdownHook(GenericUtils.createVirtualThread("gattos-lab-shutdown-hook-task", shutdownHook));
 
-        final ApplicationProperties applicationProperties = new ApplicationProperties(args.length > 0 ? args[0] : null);
+        final ApplicationProperties applicationProperties = LoggerRoot.getInstance().getApplicationProperties();
 
-        logger.info("Using profile '" + (args.length > 0 ? args[0] : null) + "'");
+        logger.info("Using profile '" + System.getenv("profilePath") + "'");
         logger.info("Illegal user path contains: " + applicationProperties.getIllegalPathContains());
 
         final BatchScheduler batchScheduler = new BatchScheduler();
         shutdownHook.add(batchScheduler);
 
-        final SquashingLogger squashingLogger = new SquashingLogger(batchScheduler);
+        final SquashingLogger squashingLogger = new SquashingLogger(batchScheduler, applicationProperties);
         shutdownHook.add(squashingLogger);
 
-        final ConnectionsTracker connectionsTracker = new ConnectionsTracker(squashingLogger, applicationProperties);
+        final ConnectionsTracker connectionsTracker = new ConnectionsTracker(squashingLogger);
         shutdownHook.add(connectionsTracker);
 
         final ObservabilityService observabilityService = new ObservabilityService(
@@ -83,8 +81,7 @@ public class Application {
 
         final ResourceMappings resourceMappings = new ResourceMappings(applicationProperties);
         final SessionService sessionService = new SessionService(squashingLogger, applicationProperties, batchScheduler);
-        final ExceptionHandler exceptionHandler = new ExceptionHandler(observabilityService);
-        final Handler handler = new Handler(observabilityService, sessionService, exceptionHandler, connectionsTracker);
+        final Handler handler = new Handler(observabilityService, sessionService);
 
         final Filter filter = new Filter(
 
@@ -108,6 +105,21 @@ public class Application {
         );
 
         shutdownHook.add(requestExchanger);
+
+        resourceMappingsForTests = resourceMappings;
+        shutdownHookForTests = shutdownHook;
+    }
+
+    ///.
+    public static ResourceMappings exposeResourceMappingsForTests() {
+
+        return resourceMappingsForTests;
+    }
+
+    ///..
+    public static ShutdownHook exposeShutdownHookForTests() {
+
+        return shutdownHookForTests;
     }
 
     ///

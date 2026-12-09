@@ -55,7 +55,7 @@ public final class CrawlAggregationEntity implements Streamable {
 
         for(final Short status : this.statuses) {
 
-            writer.write(status);
+            writer.write(Short.toString(status));
             if(remaining-- > 0) writer.write(ApplicationProperties.ARRAY_SEPARATOR);
         }
     }

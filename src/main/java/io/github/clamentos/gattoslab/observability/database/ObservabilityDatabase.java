@@ -5,6 +5,7 @@ import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.observability.logging.entities.LogEvent;
 import io.github.clamentos.gattoslab.observability.metrics.entities.RequestMetricsEntity;
 import io.github.clamentos.gattoslab.observability.metrics.entities.SystemMetricsEntity;
+import io.github.clamentos.gattoslab.observability.search.SearchFilter;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
@@ -47,17 +48,16 @@ public final class ObservabilityDatabase {
     }
 
     ///
-    public List<String> readLogs(
+    public List<String> readLogs(final SearchFilter searchFilter) throws IOException {
 
-        final long startTime,
-        final long endTime,
-        final String severity,
-        final String threadPattern,
-        final String loggerPattern,
-        final String messagePattern,
-        final String exceptionClassPattern
-
-    ) throws IOException, IllegalArgumentException {
+        final List<String> strings = searchFilter.getStrings();
+        final long startTime = searchFilter.getStartTime();
+        final long endTime = searchFilter.getEndTime();
+        final String severity = strings.get(0);
+        final String threadPattern = strings.get(1);
+        final String loggerPattern = strings.get(2);
+        final String messagePattern = strings.get(3);
+        final String exceptionClassPattern = strings.get(4);
 
         return this.fetch(startTime, endTime, logsDirectory, line -> {
 
@@ -79,17 +79,16 @@ public final class ObservabilityDatabase {
     }
 
     ///..
-    public List<RequestMetricsEntity> readRequests(
+    public List<RequestMetricsEntity> readRequests(final SearchFilter searchFilter) throws IOException {
 
-        final long startTime,
-        final long endTime,
-        final String isUnknown,
-        final String userAgentPattern,
-        final String uriPattern,
-        final String domainPattern,
-        final String remoteAddressPattern
-
-    ) throws IOException, IllegalArgumentException {
+        final List<String> strings = searchFilter.getStrings();
+        final long startTime = searchFilter.getStartTime();
+        final long endTime = searchFilter.getEndTime();
+        final String isUnknown = strings.get(0);
+        final String userAgentPattern = strings.get(1);
+        final String uriPattern = strings.get(2);
+        final String domainPattern = strings.get(3);
+        final String remoteAddressPattern = strings.get(4);
 
         final List<String> records = this.fetch(startTime, endTime, requestMetricsDirectory, line -> {
 
@@ -134,7 +133,10 @@ public final class ObservabilityDatabase {
     }
 
     ///..
-    public List<SystemMetricsEntity> readSystemMetrics(final long startTime, final long endTime) throws IOException, IllegalArgumentException {
+    public List<SystemMetricsEntity> readSystemMetrics(final SearchFilter searchFilter) throws IOException {
+
+        final long startTime = searchFilter.getStartTime();
+        final long endTime = searchFilter.getEndTime();
 
         final List<String> records = this.fetch(startTime, endTime, systemMetricsDirectory, line -> {
 
@@ -173,8 +175,7 @@ public final class ObservabilityDatabase {
                 Long.parseLong(splits.get(17)),
                 Long.parseLong(splits.get(18)),
                 Long.parseLong(splits.get(19)),
-                Long.parseLong(splits.get(20)),
-                Long.parseLong(splits.get(21))
+                Long.parseLong(splits.get(20))
             ));
         }
 
@@ -182,16 +183,9 @@ public final class ObservabilityDatabase {
     }
 
     ///.
-    private List<String> fetch(
+    private List<String> fetch(final long startTime, final long endTime, final ObservabilityDirectory<?> directory, final Predicate<String> filter)
+    throws IOException {
 
-        final long startTime,
-        final long endTime,
-        final ObservabilityDirectory<?> observabilityDirectory,
-        final Predicate<String> filter
-
-    ) throws IOException, IllegalArgumentException {
-
-        if(startTime > endTime) throw new IllegalArgumentException("'startTime' cannot be greater than 'endTime'");
         final List<String> filteredRecords = new ArrayList<>(256);
 
         final CharsetDecoder decoder = StandardCharsets.ISO_8859_1
@@ -201,9 +195,9 @@ public final class ObservabilityDatabase {
             .onUnmappableCharacter(CodingErrorAction.REPLACE)
         ;
 
-        try(final Stream<Path> files = Files.list(observabilityDirectory.getDirectory())) {
+        try(final Stream<Path> files = Files.list(directory.getDirectory())) {
 
-            final List<Path> filteredFiles = this.filterFiles(observabilityDirectory, files, startTime, endTime);
+            final List<Path> filteredFiles = this.filterFiles(directory, files, startTime, endTime);
             final int length = filteredFiles.size();
 
             for(int i = 0; i < length; i++) {
@@ -231,25 +225,19 @@ public final class ObservabilityDatabase {
     }
 
     ///..
-    private List<Path> filterFiles(
+    private List<Path> filterFiles(final ObservabilityDirectory<?> directory, final Stream<Path> files, final long startTime, final long endTime) {
 
-        final ObservabilityDirectory<?> observabilityDirectory,
-        final Stream<Path> files,
-        final long startTimeFilter,
-        final long endTimeFilter
-    ) {
+        final long startTimeFilterClamped = Math.max(startTime, GenericUtils.MIN_ISO_DATE_TIMESTAMP);
+        final long endTimeFilterClamped = Math.min(endTime, GenericUtils.MAX_ISO_DATE_TIMESTAMP);
 
-        final long startTimeFilterClamped = Math.max(startTimeFilter, GenericUtils.MIN_ISO_DATE_TIMESTAMP);
-        final long endTimeFilterClamped = Math.min(endTimeFilter, GenericUtils.MAX_ISO_DATE_TIMESTAMP);
-
-        final String fileStart = observabilityDirectory.composePath(LocalDateTime.ofInstant(
+        final String fileStart = directory.composePath(LocalDateTime.ofInstant(
 
             Instant.ofEpochMilli(startTimeFilterClamped),
             GenericUtils.DEFAULT_ZONE_ID
 
         )).getFileName().toString();
 
-        final String fileEnd = observabilityDirectory.composePath(LocalDateTime.ofInstant(
+        final String fileEnd = directory.composePath(LocalDateTime.ofInstant(
 
             Instant.ofEpochMilli(endTimeFilterClamped),
             GenericUtils.DEFAULT_ZONE_ID

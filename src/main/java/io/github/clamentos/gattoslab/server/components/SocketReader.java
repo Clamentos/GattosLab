@@ -7,6 +7,7 @@ import io.github.clamentos.gattoslab.exceptions.ReadTooBigException;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -15,8 +16,8 @@ import java.io.OutputStream;
 public final class SocketReader {
 
     ///
-    static final long HEX_MULT_MIN = Long.MIN_VALUE + 1 / 16;
-    static final long HEX_LIMIT = (HEX_MULT_MIN << 4) - Long.MIN_VALUE + 1;
+    private static final long HEX_MULT_MIN = (Long.MIN_VALUE + 1) / 16;
+    private static final long HEX_LIMIT = (HEX_MULT_MIN << 4) - (Long.MIN_VALUE + 1);
 
     ///.
     private final byte[] buffer;
@@ -44,14 +45,14 @@ public final class SocketReader {
     }
 
     ///
-    public boolean readLine(final MutableString mutableString) throws IOException {
+    public void readLine(final MutableString mutableString) throws IOException {
 
         boolean crFound = false;
         mutableString.clear();
 
         while(true) {
 
-            if(this.usableBytes == 0 && !this.fill()) return false;
+            if(this.usableBytes == 0) this.fill();
 
             while(this.usableBytes > 0) {
 
@@ -65,8 +66,8 @@ public final class SocketReader {
 
                 else if(currentByte == '\n' && crFound) {
 
-                    mutableString.deleteLastCharUnsafe();
-                    return true;
+                    mutableString.deleteLastCharsUnsafe(1);
+                    return;
                 }
 
                 mutableString.append(currentByte);
@@ -77,15 +78,12 @@ public final class SocketReader {
     ///..
     public void transferTo(final OutputStream outputStream, final int amount) throws IOException {
 
-        if(amount > 0) {
+        int remaining = amount;
 
-            int remaining = amount;
+        while(remaining > 0) {
 
-            while(remaining > 0) {
-
-                if(this.usableBytes == 0) this.fill();
-                remaining -= this.dump(outputStream, remaining);
-            }
+            if(this.usableBytes == 0) this.fill();
+            remaining -= this.dump(outputStream, remaining);
         }
 
         outputStream.flush();
@@ -98,12 +96,11 @@ public final class SocketReader {
 
         while(true) {
 
-            final boolean isEof = this.readLine(lineBuffer);
+            this.readLine(lineBuffer);
 
             writer.write(lineBuffer);
             writer.write(GenericUtils.NEW_LINE_BYTES);
 
-            if(isEof) throw new IOException("Unexpected EOF");
             final char firstChar = lineBuffer.charAt(0);
 
             if(!Character.isDigit(firstChar) && (firstChar < 65 || firstChar > 70) && (firstChar < 97 || firstChar > 102)) {
@@ -122,7 +119,7 @@ public final class SocketReader {
                 break;
             }
 
-            final int chunkSizeInt = (int)chunkSize;
+            final int chunkSizeInt = (int)chunkSize + 2;
             int remaining = chunkSizeInt - this.dump(writer, chunkSizeInt);
 
             while(remaining > 0) {
@@ -130,8 +127,6 @@ public final class SocketReader {
                 if(this.usableBytes == 0) this.fill();
                 remaining -= this.dump(writer, remaining);
             }
-
-            writer.write(GenericUtils.NEW_LINE_BYTES);
         }
 
         writer.flush();
@@ -144,18 +139,16 @@ public final class SocketReader {
     }
 
     ///.
-    private boolean fill() throws IOException {
-
-        if(this.maxAllowedBytes <= 0) throw new ReadTooBigException("Transfer too big, maximum is " + this.maximumTransferSize + " bytes");
+    private void fill() throws IOException {
 
         final int bytesRead = this.inputStream.read(this.buffer, 0, this.buffer.length);
-        if(bytesRead == -1) return false;
+        if(bytesRead == -1) throw new EOFException();
 
         this.position = 0;
         this.maxAllowedBytes -= bytesRead;
         this.usableBytes += bytesRead;
 
-        return true;
+        if(this.maxAllowedBytes < 0) throw new ReadTooBigException("Transfer too big, maximum is " + this.maximumTransferSize + " bytes");
     }
 
     ///..
@@ -164,30 +157,34 @@ public final class SocketReader {
         final int length = Math.min(this.usableBytes, limit);
         outputStream.write(this.buffer, this.position, length);
 
-        this.position = 0;
+        this.position += length;
         this.usableBytes -= length;
 
         return length;
     }
 
     ///..
-    public long parseChunkSize(final CharSequence charSequence) throws NumberFormatException {
+    private long parseChunkSize(final CharSequence charSequence) throws IOException {
 
         final int len = charSequence.length();
 
         int i = 0;
         long digit = Character.digit(charSequence.charAt(i++), 16);
-
         long result = -(digit & 0xFF);
         boolean inRange = true;
 
-        while(i < len && (digit = Character.digit(charSequence.charAt(i++), 16)) >= 0 && (inRange = result > HEX_MULT_MIN || result == HEX_MULT_MIN && digit <= HEX_LIMIT)) {
-    
+        while(
+
+            i < len &&
+            (digit = Character.digit(charSequence.charAt(i++), 16)) >= 0 &&
+            (inRange = (result > HEX_MULT_MIN || (result == HEX_MULT_MIN && digit <= HEX_LIMIT)))
+        ) {
+
             result = (result << 4) - digit;
         }
 
-        if(inRange && i == len)  return -result;
-        throw new NumberFormatException("Could not parse as hex '" + charSequence + "'");
+        if(inRange && i == len) return -result;
+        throw new IOException("Could not parse as hex '" + charSequence + "'");
     }
 
     ///

@@ -27,7 +27,7 @@
                 <div class = "nav-item"></div>
 
                 <div class = "nav-item">
-                    <button class = "logout-button" onclick = "logout('./login.html')">
+                    <button class = "logout-button" id = "logout-button">
                         <img src = "./images/logout-img.svg" alt = ""/>
                         <div id = "logout-text">Logout</div>
                     </button>
@@ -175,6 +175,10 @@
         </main>
 
     </body>
+
+    <script>
+        document.getElementById("logout-button").addEventListener("click", () => logout('./login.html'))
+    </script>
 
     <script src = "./js/logout.js" module></script>
 

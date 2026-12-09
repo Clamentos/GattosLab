@@ -29,14 +29,14 @@ public class SquashingLogger implements Closeable {
     private final DateTimeFormatter dateTimeFormatter;
 
     ///
-    public SquashingLogger(final BatchScheduler batchScheduler) {
+    public SquashingLogger(final BatchScheduler batchScheduler, final ApplicationProperties applicationProperties) {
 
         this.logger = new Logger();
 
         this.events = new ConcurrentHashMap<>();
         this.dateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS '['VV']'");
 
-        batchScheduler.schedule(this::logTask, "gattos-lab-squashed-logs-task", ApplicationProperties.SQUASHING_LOGGER_LOG_CRON);
+        batchScheduler.schedule(this::logTask, "gattos-lab-squashed-logs-task", applicationProperties.getSquashingLoggerLogCron());
     }
 
     ///

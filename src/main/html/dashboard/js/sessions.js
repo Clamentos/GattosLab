@@ -2,7 +2,7 @@ fetchAndRenderSessionMetadata();
 
 function fetchAndRenderSessionMetadata() {
 
-    document.getElementById("loader").style = "display: inline-block; width: 85%";
+    document.getElementById("submit-loader").className = "loader-visible";
     document.getElementById("session-count").innerText = `Sessions count: -`;
 
     const tableBody = document.getElementById("session-table-hook");
@@ -36,7 +36,7 @@ function fetchAndRenderSessionMetadata() {
         }
     })
     .catch(error_ => pushError(error_))
-    .finally(() => document.getElementById("loader").style = "");
+    .finally(() => document.getElementById("submit-loader").className = "loader");
 }
 
 function appendRow(entry, table) {
@@ -50,11 +50,12 @@ function appendRow(entry, table) {
     const expiresAt = document.createElement("div");
 
     fingerprint.className = "table-data-elem";
-    fingerprint.style = "width: 75%";
+    fingerprint.style.width = "75%";
     fingerprint.innerText = splits[0];
 
     expiresAt.className = "table-data-elem";
-    expiresAt.style = "width: 25%; text-align: center;";
+    expiresAt.style.width = "25%";
+    expiresAt.style.textAlign = "center";
     expiresAt.innerText = formatDate(new Date(Number.parseInt(splits[1])));
 
     tr.appendChild(fingerprint);
