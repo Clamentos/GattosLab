@@ -6,6 +6,7 @@ import io.github.clamentos.gattoslab.datastructures.StreamWriter;
 import io.github.clamentos.gattoslab.datastructures.TemporalList;
 import io.github.clamentos.gattoslab.datastructures.interfaces.Entity;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
+import io.github.clamentos.gattoslab.observability.logging.LoggerRoot;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
@@ -56,7 +57,7 @@ public final class ObservabilityDirectory<T extends Entity> {
 
         else {
 
-            this.name = !fileName.isEmpty() ? fileName : "";
+            this.name = fileName.isEmpty() ? "" : fileName;
             this.extension = "";
         }
     }
@@ -102,24 +103,14 @@ public final class ObservabilityDirectory<T extends Entity> {
         try(final Stream<Path> files = Files.list(directory)) {
 
             final String boundaryFilePath = this.composePath(boundaryDate).toString();
-            final int[] counterReference = new int[]{0};
+            int deletedCounter = 0;
 
-            files.filter(path -> path.toString().compareTo(boundaryFilePath) < 0).forEach(path -> {
+            for(final Path file : files.filter(file -> file.toString().compareTo(boundaryFilePath) < 0).toArray(Path[]::new)) {
 
-                try {
+                deletedCounter += this.delete(file);
+            }
 
-                    Files.delete(path);
-                    counterReference[0]++;
-                }
-
-                catch(final IOException exc) {
-
-                    if(this.logger != null) this.logger.error("Could not delete", exc);
-                    else System.err.println("Could not delete because: " + exc);
-                }
-            });
-
-            return counterReference[0];
+            return deletedCounter;
         }
 
         catch(final NoSuchFileException _) {
@@ -135,6 +126,24 @@ public final class ObservabilityDirectory<T extends Entity> {
     }
 
     ///.
+    private int delete(final Path file) {
+
+        try {
+
+            Files.delete(file);
+            return 1;
+        }
+
+        catch(final IOException exc) {
+
+            if(this.logger != null) this.logger.error("Could not delete", exc);
+            else LoggerRoot.STDERR.println("Could not delete because: " + exc);
+
+            return 0;
+        }
+    }
+
+    ///..
     private StreamWriter openForWrite(final LocalDateTime window) throws IOException {
 
         Files.createDirectories(this.directory);

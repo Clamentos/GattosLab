@@ -7,39 +7,40 @@ import io.github.clamentos.gattoslab.datastructures.Pair;
 import java.util.Objects;
 
 ///..
-import lombok.AllArgsConstructor;
 import lombok.Getter;
 
 ///
-@AllArgsConstructor
 @Getter
 
 ///
-public final class HttpProxy {
+public final class HttpProxy extends RawProxy {
 
     ///
     private final String domain;
-    private final Pair<String, Integer> listeningAddress;
-    private final Pair<String, Integer> destinationAddress;
-    private final boolean authenticated;
-    private final int keepAliveDuration;
+    private final boolean isAuthenticated;
 
     ///
     public HttpProxy(final String domain, final Pair<String, Integer> destinationAddress, final int keepAliveDuration) {
 
-        this(domain, null, destinationAddress, false, keepAliveDuration);
+        super(null, destinationAddress, keepAliveDuration, false);
+
+        this.domain = domain;
+        this.isAuthenticated = false;
     }
 
     ///..
     public HttpProxy(
 
-        final Pair<String, Integer> sourceAddress,
         final Pair<String, Integer> listeningAddress,
-        final boolean authenticated,
+        final Pair<String, Integer> destinationAddress,
+        final boolean isAuthenticated,
         final int keepAliveDuration
     ) {
 
-        this(sourceAddress.getA() + ":" + sourceAddress.getB(), sourceAddress, listeningAddress, authenticated, keepAliveDuration);
+        super(listeningAddress, destinationAddress, keepAliveDuration, false);
+
+        this.domain = null;
+        this.isAuthenticated = isAuthenticated;
     }
 
     ///

@@ -148,7 +148,7 @@ class MalformedRequestTests extends ApplicationTests {
             socket.connect(new InetSocketAddress(HOST, SITE_PORT), TIMEOUT_MS);
             socket.setSoTimeout(20000);
 
-            final SocketReader reader = new SocketReader(socket.getInputStream(), 1024, Long.MAX_VALUE);
+            final SocketReader reader = new SocketReader(socket.getInputStream(), new byte[1024], Long.MAX_VALUE);
             final String request = "GET /index.html HTTP/1.1\r\n" + TEST_HEADERS;
 
             for(final char c : request.toCharArray()) {

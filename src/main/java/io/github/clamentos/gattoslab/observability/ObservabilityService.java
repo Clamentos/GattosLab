@@ -45,6 +45,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -184,15 +185,13 @@ public final class ObservabilityService implements Closeable {
             FilterFieldType.STRING
         );
 
-        final List<String> logs = this.observabilityDatabase.readLogs(filter);
+        final Iterator<String> logs = this.observabilityDatabase.readLogs(filter).iterator();
 
         return writer -> {
 
-            final int length = logs.size();
+            while(logs.hasNext()) {
 
-            for(int i = 0; i < length; i++) {
-
-                writer.write(logs.get(i));
+                writer.write(logs.next());
                 writer.write('\n');
             }
         };
@@ -221,7 +220,7 @@ public final class ObservabilityService implements Closeable {
 
         filter.setStrings(List.of("", "", "", "", ""));
 
-        final List<RequestMetricsEntity> requests = this.observabilityDatabase.readRequests(filter);
+        final List<RequestMetricsEntity> requests = this.observabilityDatabase.readRequests(filter).toList();
         final int length = requests.size();
 
         final Map<Long, Map<String, RequestMetricsAggregationEntity>> aggregationMap = new HashMap<>();
@@ -330,7 +329,7 @@ public final class ObservabilityService implements Closeable {
         final long endTimestamp = filter.getEndTime();
         final long bucketSize = filter.getBucketSize();
 
-        final List<SystemMetricsEntity> systemMetrics = this.observabilityDatabase.readSystemMetrics(filter);
+        final List<SystemMetricsEntity> systemMetrics = this.observabilityDatabase.readSystemMetrics(filter).toList();
         final int length = systemMetrics.size();
 
         final Map<Long, SystemMetricsAggregationEntity> aggregationMap = new HashMap<>();
@@ -479,7 +478,7 @@ public final class ObservabilityService implements Closeable {
             FilterFieldType.STRING
         );
 
-        final List<RequestMetricsEntity> requests = this.observabilityDatabase.readRequests(filter);
+        final List<RequestMetricsEntity> requests = this.observabilityDatabase.readRequests(filter).toList();
         final int length = requests.size();
 
         final Map<String, CrawlAggregationEntity> crawlAggregation = new HashMap<>();
@@ -744,7 +743,7 @@ public final class ObservabilityService implements Closeable {
 
         try {
 
-            final List<RequestMetricsEntity> requests = observabilityDatabase.readRequests(searchFilter);
+            final List<RequestMetricsEntity> requests = observabilityDatabase.readRequests(searchFilter).toList();
             final int length = requests.size();
 
             for(int i = 0; i < length; i++) {

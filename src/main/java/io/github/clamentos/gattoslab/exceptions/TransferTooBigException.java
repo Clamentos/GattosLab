@@ -4,10 +4,10 @@ package io.github.clamentos.gattoslab.exceptions;
 import java.io.IOException;
 
 ///
-public final class ReadTooBigException extends IOException {
+public final class TransferTooBigException extends IOException {
 
     ///
-    public ReadTooBigException(final String message) {
+    public TransferTooBigException(final String message) {
 
         super(message);
     }

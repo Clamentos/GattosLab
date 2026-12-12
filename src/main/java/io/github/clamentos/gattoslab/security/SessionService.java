@@ -13,6 +13,7 @@ import io.github.clamentos.gattoslab.server.http.handling.components.ChunkedResp
 import io.github.clamentos.gattoslab.server.http.handling.components.HttpExchange;
 import io.github.clamentos.gattoslab.server.http.handling.components.HttpHeader;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
+import io.github.clamentos.gattoslab.utils.Hasher;
 
 ///..
 import java.nio.charset.StandardCharsets;
@@ -41,7 +42,6 @@ public final class SessionService {
 
     ///..
     private final Random randomness;
-    private final MessageDigest digester;
 
     ///..
     private final byte[] loginPasswordHash;
@@ -64,7 +64,6 @@ public final class SessionService {
         this.sessionCounter = new AtomicInteger();
 
         this.randomness = SecureRandom.getInstanceStrong();
-        this.digester = MessageDigest.getInstance("SHA3-512");
 
         final HexFormat hexer = HexFormat.of();
 
@@ -176,7 +175,7 @@ public final class SessionService {
     ///.
     private boolean isPasswordCorrect(final String password) {
 
-        final byte[] hash = this.digester.digest(password.getBytes(StandardCharsets.ISO_8859_1));
+        final byte[] hash = Hasher.hash(password.getBytes(StandardCharsets.ISO_8859_1));
         return MessageDigest.isEqual(hash, this.loginPasswordHash);
     }
 

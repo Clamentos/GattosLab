@@ -15,7 +15,7 @@ import lombok.Getter;
 @Getter
 
 ///
-public final class RawProxy {
+public sealed class RawProxy permits HttpProxy {
 
     ///
     private final Pair<String, Integer> listeningAddress;

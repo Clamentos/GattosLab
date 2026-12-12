@@ -15,7 +15,7 @@ import io.github.clamentos.gattoslab.configuration.components.RawProxy;
 import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
-import io.github.clamentos.gattoslab.exceptions.ReadTooBigException;
+import io.github.clamentos.gattoslab.exceptions.TransferTooBigException;
 import io.github.clamentos.gattoslab.observability.logging.entities.LogEvent;
 import io.github.clamentos.gattoslab.observability.logging.entities.components.LogSeverity;
 import io.github.clamentos.gattoslab.scheduling.components.SimpleCron;
@@ -60,7 +60,7 @@ class SimpleUnitTests {
     @Test
     void readLineStripsCrlf() throws IOException {
 
-        final SocketReader reader = new SocketReader(bytes("abc\r\ndef\r\n"), BUFFER_SIZE, Long.MAX_VALUE);
+        final SocketReader reader = new SocketReader(bytes("abc\r\ndef\r\n"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final MutableString line = new MutableString(16);
 
         reader.readLine(line);
@@ -76,7 +76,7 @@ class SimpleUnitTests {
     @Test
     void readLineHandlesEmptyLine() throws IOException {
 
-        final SocketReader reader = new SocketReader(bytes("\r\nx\r\n"), BUFFER_SIZE, Long.MAX_VALUE);
+        final SocketReader reader = new SocketReader(bytes("\r\nx\r\n"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final MutableString line = new MutableString(16);
 
         reader.readLine(line);
@@ -92,7 +92,7 @@ class SimpleUnitTests {
     @Test
     void readLineKeepsLoneLf() throws IOException {
 
-        final SocketReader reader = new SocketReader(bytes("a\nb\r\n"), BUFFER_SIZE, Long.MAX_VALUE);
+        final SocketReader reader = new SocketReader(bytes("a\nb\r\n"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final MutableString line = new MutableString(16);
 
         reader.readLine(line);
@@ -105,7 +105,7 @@ class SimpleUnitTests {
     @Test
     void readLineSpansBufferFills() throws IOException {
 
-        final SocketReader reader = new SocketReader(bytes("hello\r\nworld\r\n"), 4, Long.MAX_VALUE);
+        final SocketReader reader = new SocketReader(bytes("hello\r\nworld\r\n"), new byte[4], Long.MAX_VALUE);
         final MutableString line = new MutableString(16);
 
         reader.readLine(line);
@@ -121,7 +121,7 @@ class SimpleUnitTests {
     @Test
     void readLineOnEmptyStreamReturnsEof() {
 
-        final SocketReader reader = new SocketReader(bytes(""), BUFFER_SIZE, Long.MAX_VALUE);
+        final SocketReader reader = new SocketReader(bytes(""), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         assertThrows(EOFException.class, () -> reader.readLine(new MutableString(16)));
     }
 
@@ -129,7 +129,7 @@ class SimpleUnitTests {
     @Test
     void readLineWithoutTrailingCrlnGivesException() {
 
-        final SocketReader reader = new SocketReader(bytes("abc"), BUFFER_SIZE, Long.MAX_VALUE);
+        final SocketReader reader = new SocketReader(bytes("abc"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         assertThrows(EOFException.class, () -> reader.readLine(new MutableString(16)));
     }
 
@@ -137,7 +137,7 @@ class SimpleUnitTests {
     @Test
     void transferToCopiesExactlyTheRequestedAmount() throws IOException {
 
-        final SocketReader reader = new SocketReader(bytes("0123456789"), BUFFER_SIZE, Long.MAX_VALUE);
+        final SocketReader reader = new SocketReader(bytes("0123456789"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
 
         reader.transferTo(out, 4);
@@ -161,7 +161,7 @@ class SimpleUnitTests {
             payload[i] = (byte)('a' + (i % 26));
         }
 
-        final SocketReader reader = new SocketReader(new ByteArrayInputStream(payload), 7, Long.MAX_VALUE);
+        final SocketReader reader = new SocketReader(new ByteArrayInputStream(payload), new byte[7], Long.MAX_VALUE);
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
 
         reader.transferTo(out, 100);
@@ -172,20 +172,20 @@ class SimpleUnitTests {
     @Test
     void transferToEnforcesMaximumTransferSize() throws IOException {
 
-        final SocketReader reader = new SocketReader(bytes("0123456789"), 4, 5);
+        final SocketReader reader = new SocketReader(bytes("0123456789"), new byte[4], 5);
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
 
         reader.transferTo(out, 4);
 
         assertEquals("0123", out.toString(StandardCharsets.ISO_8859_1));
-        assertThrows(ReadTooBigException.class, () -> reader.transferTo(new ByteArrayOutputStream(), 1));
+        assertThrows(TransferTooBigException.class, () -> reader.transferTo(new ByteArrayOutputStream(), 1));
     }
 
     ///..
     @Test
     void resetAllowedRestoresTheTransferBudget() throws IOException {
 
-        final SocketReader reader = new SocketReader(bytes("0123456789"), 4, 5);
+        final SocketReader reader = new SocketReader(bytes("0123456789"), new byte[4], 5);
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
 
         reader.transferTo(out, 4);
@@ -199,7 +199,7 @@ class SimpleUnitTests {
     @Test
     void transferToChunkedHandlesEmptyBody() throws IOException {
 
-        final SocketReader reader = new SocketReader(bytes("0\r\n\r\n"), BUFFER_SIZE, Long.MAX_VALUE);
+        final SocketReader reader = new SocketReader(bytes("0\r\n\r\n"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final ByteArrayOutputStream delegate = new ByteArrayOutputStream();
 
         reader.transferToChunked(new StreamWriter(delegate, 64));
@@ -211,7 +211,7 @@ class SimpleUnitTests {
     void transferToChunkedPassesThroughWellFormedBodies() throws IOException {
 
         final String chunked = "5\r\nhello\r\n6\r\nworld!\r\n0\r\n\r\n";
-        final SocketReader reader = new SocketReader(bytes(chunked), BUFFER_SIZE, Long.MAX_VALUE);
+        final SocketReader reader = new SocketReader(bytes(chunked), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final ByteArrayOutputStream delegate = new ByteArrayOutputStream();
 
         reader.transferToChunked(new StreamWriter(delegate, 64));
@@ -222,7 +222,7 @@ class SimpleUnitTests {
     @Test
     void transferToChunkedRejectsIllegalChunkSize() {
 
-        final SocketReader reader = new SocketReader(bytes("GARBAGE\r\n0\r\n\r\n"), BUFFER_SIZE, Long.MAX_VALUE);
+        final SocketReader reader = new SocketReader(bytes("GARBAGE\r\n0\r\n\r\n"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final StreamWriter writer = new StreamWriter(new ByteArrayOutputStream(), 64);
 
         final IOException exc = assertThrows(IOException.class, () -> reader.transferToChunked(writer));
@@ -233,7 +233,7 @@ class SimpleUnitTests {
     @Test
     void transferToChunkedRejectsOversizedChunk() {
 
-        final SocketReader reader = new SocketReader(bytes("8000000000000001\r\n"), BUFFER_SIZE, Long.MAX_VALUE);
+        final SocketReader reader = new SocketReader(bytes("8000000000000001\r\n"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final StreamWriter writer = new StreamWriter(new ByteArrayOutputStream(), 64);
 
         final IOException error = assertThrows(IOException.class, () -> reader.transferToChunked(writer));
@@ -244,7 +244,7 @@ class SimpleUnitTests {
     @Test
     void transferToChunkedRejectsMissingTerminator() {
 
-        final SocketReader reader = new SocketReader(bytes("5\r\nhello\r\n"), BUFFER_SIZE, Long.MAX_VALUE);
+        final SocketReader reader = new SocketReader(bytes("5\r\nhello\r\n"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final StreamWriter writer = new StreamWriter(new ByteArrayOutputStream(), 64);
 
         assertThrows(EOFException.class, () -> reader.transferToChunked(writer));
@@ -266,7 +266,7 @@ class SimpleUnitTests {
             final ByteArrayInputStream bais = new ByteArrayInputStream(data);
 
             final int bufferSize = random.nextInt(bound);
-            final SocketReader reader = new SocketReader(bais, bufferSize, Long.MAX_VALUE);
+            final SocketReader reader = new SocketReader(bais, new byte[bufferSize], Long.MAX_VALUE);
 
             baos.reset();
             random.nextBytes(data);

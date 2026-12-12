@@ -25,21 +25,15 @@ public final class ProxyConnection extends Connection {
     private final StreamWriter writer;
 
     ///
-    public ProxyConnection(final HttpProxy httpProxy) throws IOException {
+    public ProxyConnection(final HttpProxy httpProxy, final byte[] inputBuffer, final byte[] outputBuffer) throws IOException {
 
         final Pair<String, Integer> destinationAddress = httpProxy.getDestinationAddress();
         final Socket socket = new Socket(destinationAddress.getA(), destinationAddress.getB());
 
         super(socket, null, httpProxy.getKeepAliveDuration());
 
-        this.reader = new SocketReader(
-
-            socket.getInputStream(),
-            ApplicationProperties.HTTP_PROXY_INPUT_BUFFER_SIZE,
-            ApplicationProperties.MAX_HTTP_PROXY_RESPONSE_SIZE
-        );
-
-        this.writer = new StreamWriter(socket.getOutputStream(), ApplicationProperties.HTTP_PROXY_OUTPUT_BUFFER_SIZE);
+        this.reader = new SocketReader(socket.getInputStream(), inputBuffer, ApplicationProperties.MAX_HTTP_PROXY_RESPONSE_SIZE);
+        this.writer = new StreamWriter(socket.getOutputStream(), outputBuffer);
     }
 
     ///

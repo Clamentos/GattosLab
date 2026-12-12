@@ -6,19 +6,17 @@ import java.util.Objects;
 ///..
 import lombok.AllArgsConstructor;
 import lombok.Getter;
-import lombok.Setter;
 
 ///
 @AllArgsConstructor
 @Getter
-@Setter
 
 ///
 public class Pair<A, B> {
 
     ///
     private final A a;
-    private B b;
+    private final B b;
 
     ///
     @Override
@@ -40,8 +38,8 @@ public class Pair<A, B> {
 
         int hash = 1;
 
-        hash = (hash * 51) + Objects.hashCode(this.a);
-        hash = (hash * 51) + Objects.hashCode(this.b);
+        hash = (hash * 31) + Objects.hashCode(this.a);
+        hash = (hash * 31) + Objects.hashCode(this.b);
 
         return hash;
     }

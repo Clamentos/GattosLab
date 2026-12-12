@@ -66,7 +66,7 @@ public class Application {
         final SquashingLogger squashingLogger = new SquashingLogger(batchScheduler, applicationProperties);
         shutdownHook.add(squashingLogger);
 
-        final ConnectionsTracker connectionsTracker = new ConnectionsTracker(squashingLogger);
+        final ConnectionsTracker connectionsTracker = new ConnectionsTracker(squashingLogger, applicationProperties);
         shutdownHook.add(connectionsTracker);
 
         final ObservabilityService observabilityService = new ObservabilityService(
@@ -81,7 +81,7 @@ public class Application {
 
         final ResourceMappings resourceMappings = new ResourceMappings(applicationProperties);
         final SessionService sessionService = new SessionService(squashingLogger, applicationProperties, batchScheduler);
-        final Handler handler = new Handler(observabilityService, sessionService);
+        final Handler handler = new Handler(observabilityService, sessionService, connectionsTracker);
 
         final Filter filter = new Filter(
 

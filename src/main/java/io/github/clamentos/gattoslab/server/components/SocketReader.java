@@ -3,7 +3,7 @@ package io.github.clamentos.gattoslab.server.components;
 ///
 import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
-import io.github.clamentos.gattoslab.exceptions.ReadTooBigException;
+import io.github.clamentos.gattoslab.exceptions.TransferTooBigException;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
@@ -11,6 +11,9 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+
+///..
+import lombok.Getter;
 
 ///
 public final class SocketReader {
@@ -20,7 +23,9 @@ public final class SocketReader {
     private static final long HEX_LIMIT = (HEX_MULT_MIN << 4) - (Long.MIN_VALUE + 1);
 
     ///.
+    @Getter
     private final byte[] buffer;
+
     private final InputStream inputStream;
 
     ///..
@@ -32,9 +37,9 @@ public final class SocketReader {
     private int position;
 
     ///
-    public SocketReader(final InputStream inputStream, final int size, final long maximumTransferSize) {
+    public SocketReader(final InputStream inputStream, final byte[] buffer, final long maximumTransferSize) {
 
-        this.buffer = new byte[size];
+        this.buffer = buffer;
         this.inputStream = inputStream;
 
         this.maximumTransferSize = maximumTransferSize;
@@ -148,7 +153,7 @@ public final class SocketReader {
         this.maxAllowedBytes -= bytesRead;
         this.usableBytes += bytesRead;
 
-        if(this.maxAllowedBytes < 0) throw new ReadTooBigException("Transfer too big, maximum is " + this.maximumTransferSize + " bytes");
+        if(this.maxAllowedBytes < 0) throw new TransferTooBigException("Transfer too big, maximum is " + this.maximumTransferSize + " bytes");
     }
 
     ///..

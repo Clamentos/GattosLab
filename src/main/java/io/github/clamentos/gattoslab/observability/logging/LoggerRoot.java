@@ -11,6 +11,7 @@ import io.github.clamentos.gattoslab.utils.GenericUtils;
 ///..
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.List;
@@ -23,6 +24,10 @@ import lombok.Getter;
 public final class LoggerRoot implements Closeable {
 
     ///
+    public static final PrintStream STDOUT = System.out;
+    public static final PrintStream STDERR = System.err;
+
+    ///..
     public static final StringWriter EXCEPTION_STRING_WRITER = new StringWriter();
     public static final PrintWriter EXCEPTION_PRINT_WRITER = new PrintWriter(EXCEPTION_STRING_WRITER);
 
@@ -40,7 +45,7 @@ public final class LoggerRoot implements Closeable {
 
         catch(final IOException | RuntimeException exc) {
 
-            exc.printStackTrace();
+            exc.printStackTrace(STDERR);
             System.exit(1);
         }
     }
@@ -104,7 +109,11 @@ public final class LoggerRoot implements Closeable {
         try {
 
             this.drainWorker.interrupt();
-            if(!this.drainWorker.join(ApplicationProperties.LOGGER_SHUTDOWN_TIMEOUT)) System.err.println("Timed-out while joining the 'drainWorker'");
+
+            if(!this.drainWorker.join(ApplicationProperties.LOGGER_SHUTDOWN_TIMEOUT)) {
+
+                STDERR.println("Timed-out while joining the 'drainWorker'");
+            }
         }
 
         catch(final InterruptedException _) {
@@ -130,7 +139,7 @@ public final class LoggerRoot implements Closeable {
             attempts--;
         }
 
-        if(attempts == 0) System.err.println(System.currentTimeMillis() + " >> " + "log time out");
+        if(attempts == 0) STDERR.println(System.currentTimeMillis() + " >> " + "log time out");
     }
 
     ///..

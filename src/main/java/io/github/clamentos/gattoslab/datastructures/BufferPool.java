@@ -8,34 +8,31 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 public final class BufferPool {
 
     ///
-    private final Queue<BufferPoolEntry> buffers;
+    private final Queue<byte[]> buffers;
 
     ///..
     private final int bufferSize;
-    private final int age;
 
     ///
-    public BufferPool(final int bufferSize, final int age) {
+    public BufferPool(final int bufferSize) {
 
         this.buffers = new ConcurrentLinkedQueue<>();
-
         this.bufferSize = bufferSize;
-        this.age = age;
     }
 
     ///
-    public BufferPoolEntry aquire() {
+    public byte[] aquire() {
 
-        final BufferPoolEntry entry = this.buffers.poll();
+        final byte[] entry = this.buffers.poll();
         if(entry != null) return entry;
 
-        return new BufferPoolEntry(this.bufferSize, this.age);
+        return new byte[this.bufferSize];
     }
 
     ///..
-    public void release(final BufferPoolEntry entry) {
+    public void release(final byte[] buffer) {
 
-        this.buffers.offer(entry);
+        this.buffers.offer(buffer);
     }
 
     ///

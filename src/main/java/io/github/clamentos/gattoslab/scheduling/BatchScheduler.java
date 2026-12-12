@@ -83,7 +83,7 @@ public final class BatchScheduler implements Closeable {
     private final void triggerJobsTask() {
 
         final long pollPeriodMillis = ApplicationProperties.SCHEDULER_POLL_PERIOD.toMillis();
-        final long[] idReference = new long[]{0};
+        final long[] idReference = {0};
 
         while(!this.isClosed.get()) {
 

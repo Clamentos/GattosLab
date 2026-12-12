@@ -1,5 +1,6 @@
 package io.github.clamentos.gattoslab.observability.metrics;
 
+import io.github.clamentos.gattoslab.datastructures.Pair;
 ///
 import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.observability.metrics.entities.SystemMetricsEntity;
@@ -17,6 +18,8 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
@@ -148,14 +151,18 @@ public final class SystemMetricsService implements Closeable {
                 this.logger.error("Could not get filesystem usage", exc);
             }
 
+            final List<Pair<Integer, Integer>> connectionOpenedEventCounters = new ArrayList<>();
+            final List<Pair<Integer, Integer>> connectionClosedEventCounters = new ArrayList<>();
+
+            this.connectionsTracker.getConnectionOpenedEventCounters();
+            this.connectionsTracker.getConnectionClosedEventCounters();
+
             return new SystemMetricsEntity(
 
                 now,
                 this.threadMXBean.getThreadCount(),
                 this.classLoadingMXBean.getLoadedClassCount(),
                 this.connectionsTracker.getConnectionCount(),
-                this.connectionsTracker.getConnectionOpenedEventCount(),
-                this.connectionsTracker.getConnectionClosedEventCount(),
                 this.connectionsTracker.getConnectedIpCount(),
                 this.fileReads.getAndSet(0),
                 this.fileWrites.getAndSet(0),
@@ -170,7 +177,9 @@ public final class SystemMetricsService implements Closeable {
                 this.memoryMXBean.getNonHeapMemoryUsage().getUsed(),
                 this.memoryMXBean.getHeapMemoryUsage().getUsed(),
                 storageUsed,
-                this.requestMetricsEquilibrium.get()
+                this.requestMetricsEquilibrium.get(),
+                this.connectionsTracker.getConnectionOpenedEventCounters(),
+                this.connectionsTracker.getConnectionClosedEventCounters()
             );
         }
 

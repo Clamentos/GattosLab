@@ -7,13 +7,14 @@ import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
 import io.github.clamentos.gattoslab.exceptions.MalformedExchangeException;
-import io.github.clamentos.gattoslab.exceptions.ReadTooBigException;
+import io.github.clamentos.gattoslab.exceptions.TransferTooBigException;
 import io.github.clamentos.gattoslab.observability.ObservabilityService;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
 import io.github.clamentos.gattoslab.server.Server;
 import io.github.clamentos.gattoslab.server.components.Acceptor;
 import io.github.clamentos.gattoslab.server.components.SocketReader;
+import io.github.clamentos.gattoslab.server.components.connection.BufferType;
 import io.github.clamentos.gattoslab.server.components.connection.Connection;
 import io.github.clamentos.gattoslab.server.components.connection.ConnectionsTracker;
 import io.github.clamentos.gattoslab.server.components.connection.ProxyConnection;
@@ -35,7 +36,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Map.Entry;
 import java.util.Set;
 
 ///..
@@ -147,6 +147,9 @@ public final class HttpServer extends Server {
         final InetAddress remoteAddress = connection.getRemoteAddress();
         final int lingerAmount = (int)ApplicationProperties.SOCKET_LINGER_DURATION.toSeconds();
 
+        final byte[] inputBuffer = this.connectionsTracker.aquireBuffer(BufferType.HTTP_INPUT);
+        final byte[] outputBuffer = this.connectionsTracker.aquireBuffer(BufferType.HTTP_INPUT);
+
         StreamWriter writer = null;
         ProxyConnection proxyConnection = null;
         boolean doEnlargeReadTimeout = false;
@@ -157,14 +160,9 @@ public final class HttpServer extends Server {
             client.setTcpNoDelay(ApplicationProperties.SOCKET_TCP_NO_DELAY);
             client.setSoTimeout(this.preliminaryTimeout);
 
-            final SocketReader reader = new SocketReader(
+            final SocketReader reader = new SocketReader(client.getInputStream(), inputBuffer, ApplicationProperties.MAX_HTTP_SERVER_REQUEST_SIZE);
 
-                client.getInputStream(),
-                ApplicationProperties.HTTP_SERVER_INPUT_BUFFER_SIZE,
-                ApplicationProperties.MAX_HTTP_SERVER_REQUEST_SIZE
-            );
-
-            writer = new StreamWriter(client.getOutputStream(), ApplicationProperties.HTTP_SERVER_OUTPUT_BUFFER_SIZE);
+            writer = new StreamWriter(client.getOutputStream(), outputBuffer);
             final MutableString lineBuffer = new MutableString(256);
 
             while(connection.isValid()) {
@@ -206,14 +204,17 @@ public final class HttpServer extends Server {
                 switch(exc) {
 
                     case final MalformedExchangeException mee -> this.respondError(writer, mee.getResponse());
-                    case final ReadTooBigException _ -> this.respondError(writer, RESPONSE_FOR_TOO_BIG);
+                    case final TransferTooBigException _ -> this.respondError(writer, RESPONSE_FOR_TOO_BIG);
 
                     default -> this.connectionsTracker.logException(exc);
                 }
             }
         }
 
-        super.connectionsTracker.closeConnection(proxyConnection);
+        super.connectionsTracker.releaseBuffer(BufferType.HTTP_INPUT, inputBuffer);
+        super.connectionsTracker.releaseBuffer(BufferType.HTTP_OUTPUT, outputBuffer);
+
+        super.connectionsTracker.closeProxyConnection(proxyConnection);
         super.connectionsTracker.removeConnection(connection);
     }
 
@@ -266,15 +267,15 @@ public final class HttpServer extends Server {
     }
 
     ///..
-    private Acceptor[] createAcceptors(final SSLContext sslContext, final Map<String, Integer> servers, final HandlingMode handlingMode)
+    private Acceptor[] createAcceptors(final SSLContext sslContext, final Set<Pair<String, Integer>> servers, final HandlingMode handlingMode)
     throws IOException {
 
         final Acceptor[] acceptors = new Acceptor[servers.size()];
         int i = 0;
 
-        for(final Entry<String, Integer> server : servers.entrySet()) {
+        for(final Pair<String, Integer> server : servers) {
 
-            final ServerSocket serverSocket = super.createServerSocket(sslContext, new Pair<>(server.getKey(), server.getValue()), false);
+            final ServerSocket serverSocket = super.createServerSocket(sslContext, server, false);
 
             final Thread acceptorThread = GenericUtils.spawnVirtualThread(
 

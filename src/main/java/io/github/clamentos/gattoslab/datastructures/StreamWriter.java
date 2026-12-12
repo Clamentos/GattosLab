@@ -8,11 +8,16 @@ import io.github.clamentos.gattoslab.utils.GenericUtils;
 import java.io.IOException;
 import java.io.OutputStream;
 
+///..
+import lombok.Getter;
+
 ///
 public final class StreamWriter extends OutputStream {
 
     ///
+    @Getter
     private final byte[] buffer;
+
     private final OutputStream outputStream;
 
     ///..
@@ -28,6 +33,18 @@ public final class StreamWriter extends OutputStream {
         this.outputStream = outputStream;
 
         this.bufferEnd = bufferSize;
+        this.position = 0;
+        this.positionStart = 0;
+        this.isHttpChunkedMode = false;
+    }
+
+    ///..
+    public StreamWriter(final OutputStream outputStream, final byte[] buffer) {
+
+        this.buffer = buffer;
+        this.outputStream = outputStream;
+
+        this.bufferEnd = buffer.length;
         this.position = 0;
         this.positionStart = 0;
         this.isHttpChunkedMode = false;

@@ -39,6 +39,7 @@ public final class ApplicationProperties {
     public static final char CARRIAGE_RETURN_REPLACEMENT = '\u0002';
     public static final char FIELD_SEPARATOR = '|';
     public static final char ARRAY_SEPARATOR = ',';
+    public static final char KEY_VALUE_SEPARATOR = ':';
     public static final char LOG_SQUASH_COUNTS_CHAR = '#';
     public static final String FINGERPRINT_SEPARATOR = " >> ";
     public static final String EXCHANGE_STRING_SEPARATOR = " >> ";
@@ -58,7 +59,6 @@ public final class ApplicationProperties {
     public static final Duration SOCKET_LINGER_DURATION = Duration.ofSeconds(1);
     public static final Duration HTTP_SERVER_KEEP_ALIVE_DURATION = Duration.ofMinutes(2);
     public static final Duration HTTP_SERVER_PRELIMINARY_READ_TIMEOUT = Duration.ofSeconds(2);
-    public static final Duration PROXY_CONNECTION_POOL_AQUIRE_TIMEOUT = Duration.ofSeconds(20);
 
     ///..
     public static final Duration RATE_LIMIT_BLOCK_DURATION = Duration.ofMinutes(1);
@@ -104,12 +104,8 @@ public final class ApplicationProperties {
     public static final int TCP_PROXY_IO_BUFFERS_SIZE = 8192;
 
     ///..
-    public static final int MAX_HTTP_PROXY_CONNECTION_POOL_SIZE = 32;
-
-    ///..
     public static final int MAX_HTTP_SERVER_REQUEST_SIZE = 65536;
     public static final int MAX_HTTP_PROXY_RESPONSE_SIZE = 262_144;
-    public static final long MAX_TCP_PROXY_RESPONSE_SIZE = 100_000_000_000L;
 
     ///..
     public static final boolean SOCKET_TCP_NO_DELAY = true;
@@ -162,13 +158,13 @@ public final class ApplicationProperties {
     private final String sslKeyStorePassword;
 
     ///..
-    private final Map<String, Integer> siteServers;
+    private final Set<Pair<String, Integer>> siteServers;
     private final Map<Path, Set<String>> siteResources;
     private final Set<String> siteAllowedOrigins;
     private final String siteDiskBasedResourcesPathPrefix;
 
     ///..
-    private final Map<String, Integer> dashboardServers;
+    private final Set<Pair<String, Integer>> dashboardServers;
     private final Path dashboardResourcesPath;
     private final Set<String> dashboardAllowedOrigins;
     private final String loginPasswordHash;
@@ -204,7 +200,7 @@ public final class ApplicationProperties {
 
         final Properties properties = new Properties();
 
-        try(final InputStream propertiesFile = Files.newInputStream(Path.of(System.getenv("profilePath")), StandardOpenOption.READ)) {
+        try(final InputStream propertiesFile = Files.newInputStream(Path.of(System.getenv("PROFILE_PATH")), StandardOpenOption.READ)) {
 
             properties.load(propertiesFile);
         }
@@ -257,7 +253,7 @@ public final class ApplicationProperties {
         final Class<T> clazz,
         final boolean isEmptyAllowed
 
-    ) throws ClassCastException, IllegalArgumentException {
+    ) throws ClassCastException, IOException, IllegalArgumentException {
 
         String propertyValue = properties.getProperty(propertyName);
 
@@ -266,9 +262,7 @@ public final class ApplicationProperties {
 
         if(propertyValue.charAt(0) == '$') {
 
-            final String envName = propertyValue.substring(1);
-            propertyValue = System.getenv(envName);
-
+            propertyValue = Files.readString(Path.of(System.getenv("CREDENTIALS_DIRECTORY"), propertyValue.substring(1)));
             this.validateProperty(propertyValue, propertyName, isEmptyAllowed);
         }
 
@@ -284,27 +278,27 @@ public final class ApplicationProperties {
     }
 
     ///..
-    private Map<String, Integer> parseServers(final String data) {
+    private Set<Pair<String, Integer>> parseServers(final String data) throws IllegalArgumentException {
 
         if(data == null || data.isEmpty()) throw new IllegalArgumentException("Defined servers must be at least 1 site and 1 dashboard");
 
         final List<String> splits = GenericUtils.fastSplit(data, ARRAY_SEPARATOR);
         final int length = splits.size();
-        final Map<String, Integer> addresses = HashMap.newHashMap(length);
+        final Set<Pair<String, Integer>> addresses = HashSet.newHashSet(length);
 
         for(int i = 0; i < length; i++) {
 
             final List<String> components = GenericUtils.fastSplit(splits.get(i), FIELD_SEPARATOR);
             if(components.size() != 2) throw new IllegalArgumentException("Servers must be composed of an IP and port");
 
-            addresses.put(components.get(0), this.parseAndValidatePort(components.get(1)));
+            addresses.add(new Pair<>(components.get(0), this.parseAndValidatePort(components.get(1))));
         }
 
         return addresses;
     }
 
     ///..
-    private Set<HttpProxy> parsePublicHttpProxies(final String data) {
+    private Set<HttpProxy> parsePublicHttpProxies(final String data) throws IllegalArgumentException {
 
         if(data == null || data.isEmpty()) return Set.of();
 
@@ -332,7 +326,7 @@ public final class ApplicationProperties {
     }
 
     ///..
-    private Set<HttpProxy> parsePrivateHttpProxies(final String data) {
+    private Set<HttpProxy> parsePrivateHttpProxies(final String data) throws IllegalArgumentException {
 
         if(data == null || data.isEmpty()) return Set.of();
 
@@ -361,7 +355,7 @@ public final class ApplicationProperties {
     }
 
     ///..
-    private Set<RawProxy> parseTcpProxies(final String data) {
+    private Set<RawProxy> parseTcpProxies(final String data) throws IllegalArgumentException {
 
         if(data == null || data.isEmpty()) return Set.of();
 
@@ -406,7 +400,7 @@ public final class ApplicationProperties {
     }
 
     ///..
-    private Map<Path, Set<String>> parseResources(final String data) {
+    private Map<Path, Set<String>> parseResources(final String data) throws IllegalArgumentException {
 
         if(data == null || data.isEmpty()) throw new IllegalArgumentException("Must define at least 1 site resource");
 
@@ -426,7 +420,7 @@ public final class ApplicationProperties {
     }
 
     ///..
-    private <T> T cast(final String value, final Class<T> clazz, final boolean isDefault) {
+    private <T> T cast(final String value, final Class<T> clazz, final boolean isDefault) throws ClassCastException, IllegalArgumentException {
 
         if(isDefault) {
 

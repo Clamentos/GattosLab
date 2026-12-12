@@ -55,12 +55,6 @@ public final class Logger {
     }
 
     ///..
-    public void warning(final String message, final Throwable exception) {
-
-        this.loggerRoot.warning(this.name + this.getCallerMethod(), message, exception);
-    }
-
-    ///..
     public void error(final String message) {
 
         this.loggerRoot.error(this.name + this.getCallerMethod(), message, null);

@@ -112,6 +112,12 @@ public final class MutableString implements CharSequence {
     }
 
     ///..
+    public byte[] getBytes() {
+
+        return Arrays.copyOfRange(this.characters, 0, this.index);
+    }
+
+    ///..
     @Override
     public int length() {
 

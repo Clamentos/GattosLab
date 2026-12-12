@@ -12,7 +12,7 @@ import lombok.Setter;
 public final class SystemMetricsAggregationEntity {
 
     ///
-    private static final String[] probeNames = new String[]{
+    private static final String[] probeNames = {
 
         "Platform threads",
 
@@ -46,7 +46,7 @@ public final class SystemMetricsAggregationEntity {
     };
 
     ///..
-    private static final String[] chartKeys = new String[]{
+    private static final String[] chartKeys = {
 
         "threads",
         "classes",

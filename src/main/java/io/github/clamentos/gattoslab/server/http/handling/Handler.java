@@ -12,6 +12,7 @@ import io.github.clamentos.gattoslab.observability.ObservabilityService;
 import io.github.clamentos.gattoslab.security.SessionService;
 import io.github.clamentos.gattoslab.security.components.SecurityFailure;
 import io.github.clamentos.gattoslab.server.components.SocketReader;
+import io.github.clamentos.gattoslab.server.components.connection.ConnectionsTracker;
 import io.github.clamentos.gattoslab.server.components.connection.ProxyConnection;
 import io.github.clamentos.gattoslab.server.http.handling.components.ChunkedResponseBodyCallback;
 import io.github.clamentos.gattoslab.server.http.handling.components.HttpExchange;
@@ -43,12 +44,15 @@ public final class Handler extends Responder {
 
     ///
     private final SessionService sessionService;
+    private final ConnectionsTracker connectionsTracker;
 
     ///
-    public Handler(final ObservabilityService observabilityService, final SessionService sessionService) {
+    public Handler(final ObservabilityService observabilityService, final SessionService sessionService, final ConnectionsTracker connectionsTracker) {
 
         super(observabilityService);
+
         this.sessionService = sessionService;
+        this.connectionsTracker = connectionsTracker;
     }
 
     ///
@@ -90,7 +94,7 @@ public final class Handler extends Responder {
 
             if(connection == null) {
 
-                connection = new ProxyConnection(proxy);
+                connection = this.connectionsTracker.createProxyConnection(proxy);
                 exchange.setProxyConnection(connection);
             }
 
