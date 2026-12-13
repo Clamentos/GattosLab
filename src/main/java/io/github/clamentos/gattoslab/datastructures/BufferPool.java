@@ -35,5 +35,11 @@ public final class BufferPool {
         this.buffers.offer(buffer);
     }
 
+    ///..
+    public void clear() {
+
+        this.buffers.clear();
+    }
+
     ///
 }

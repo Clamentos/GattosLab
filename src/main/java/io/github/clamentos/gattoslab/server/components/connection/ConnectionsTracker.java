@@ -3,6 +3,7 @@ package io.github.clamentos.gattoslab.server.components.connection;
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.configuration.components.HttpProxy;
+import io.github.clamentos.gattoslab.configuration.components.RawProxy;
 import io.github.clamentos.gattoslab.datastructures.BufferPool;
 import io.github.clamentos.gattoslab.datastructures.FastAtomicCounter;
 import io.github.clamentos.gattoslab.datastructures.Pair;
@@ -55,17 +56,17 @@ public final class ConnectionsTracker implements Closeable {
     private final AtomicInteger connectionCounter;
 
     @Getter
-    private final Map<Integer, FastAtomicCounter> connectionOpenedEventCounters;
+    private final Map<Pair<String, Integer>, FastAtomicCounter> connectionOpenedEventCounters;
 
     @Getter
-    private final Map<Integer, FastAtomicCounter> connectionClosedEventCounters;
+    private final Map<Pair<String, Integer>, FastAtomicCounter> connectionClosedEventCounters;
 
     ///..
     private final Map<BufferType, BufferPool> bufferPools;
 
     ///..
-    private final AtomicReference<Thread> sweeperReference;
     private final AtomicBoolean isClosed;
+    private final AtomicReference<Thread> sweeperReference;
 
     ///..
     private final int socketSweeperPollPeriod;
@@ -85,10 +86,10 @@ public final class ConnectionsTracker implements Closeable {
         this.connectionOpenedEventCounters = new HashMap<>();
         this.connectionClosedEventCounters = new HashMap<>();
 
-        for(final Integer listeningPort : this.gatherListeningPorts(applicationProperties)) {
+        for(final Pair<String, Integer> listeningAddress : this.gatherListeningInterfaces(applicationProperties)) {
 
-            this.connectionOpenedEventCounters.put(listeningPort, new FastAtomicCounter());
-            this.connectionClosedEventCounters.put(listeningPort, new FastAtomicCounter());
+            this.connectionOpenedEventCounters.put(listeningAddress, new FastAtomicCounter());
+            this.connectionClosedEventCounters.put(listeningAddress, new FastAtomicCounter());
         }
 
         this.bufferPools = new EnumMap<>(BufferType.class);
@@ -108,7 +109,7 @@ public final class ConnectionsTracker implements Closeable {
     }
 
     ///
-    public Connection createConnection(final Socket client) {
+    public Connection createConnection(final Socket client, final Pair<String, Integer> listeningAddress) {
 
         final int currentConnectionCount = this.connectionCounter.getAndUpdate(currentValue -> Math.min(
 
@@ -122,8 +123,7 @@ public final class ConnectionsTracker implements Closeable {
             return null;
         }
 
-        final InetSocketAddress remoteSocketAddress = (InetSocketAddress)client.getRemoteSocketAddress();
-        final InetAddress clientAddress = remoteSocketAddress.getAddress();
+        final InetAddress clientAddress = ((InetSocketAddress)client.getRemoteSocketAddress()).getAddress();
 
         final int currentIpConnectionCount = this.connectionsPerIp
 
@@ -139,10 +139,10 @@ public final class ConnectionsTracker implements Closeable {
             return null;
         }
 
-        final Connection connection = new Connection(client, clientAddress, this.httpServerConnectionAge);
+        final Connection connection = new Connection(client, listeningAddress, clientAddress, this.httpServerConnectionAge);
 
         this.connections.put(Thread.currentThread(), connection);
-        this.connectionOpenedEventCounters.get(remoteSocketAddress.getPort()).increment();
+        this.connectionOpenedEventCounters.get(listeningAddress).increment();
 
         return connection;
     }
@@ -151,30 +151,26 @@ public final class ConnectionsTracker implements Closeable {
     public void removeConnection(final Connection connection) {
 
         this.closeConnection(connection);
-        final InetSocketAddress remoteSocketAddress = (InetSocketAddress)connection.getSocket().getRemoteSocketAddress();
 
         if(this.connections.remove(Thread.currentThread()) != null) {
 
             this.connectionCounter.decrementAndGet();
-            this.connectionClosedEventCounters.get(remoteSocketAddress.getPort()).increment();
+            this.connectionClosedEventCounters.get(connection.getListeningAddress()).increment();
         }
 
-        final InetAddress clientRemoteAddress = remoteSocketAddress.getAddress();
-        final AtomicInteger socketsPerIpCounter = this.connectionsPerIp.get(clientRemoteAddress);
+        final InetAddress clientAddress = ((InetSocketAddress)connection.getSocket().getRemoteSocketAddress()).getAddress();
+        final AtomicInteger socketsPerIpCounter = this.connectionsPerIp.get(clientAddress);
 
         if(socketsPerIpCounter != null && socketsPerIpCounter.decrementAndGet() == 0) {
 
-            this.connectionsPerIp.remove(clientRemoteAddress);
+            this.connectionsPerIp.remove(clientAddress);
         }
     }
 
     ///..
     public ProxyConnection createProxyConnection(final HttpProxy proxy) throws IOException {
 
-        final byte[] inputBuffer = this.aquireBuffer(BufferType.HTTP_PROXY_INPUT);
-        final byte[] outputBuffer = this.aquireBuffer(BufferType.HTTP_PROXY_OUTPUT);
-
-        return new ProxyConnection(proxy, inputBuffer, outputBuffer);
+        return new ProxyConnection(proxy, this.aquireBuffer(BufferType.HTTP_PROXY_INPUT), this.aquireBuffer(BufferType.HTTP_PROXY_OUTPUT));
     }
 
     ///..
@@ -299,8 +295,8 @@ public final class ConnectionsTracker implements Closeable {
 
         catch(final InterruptedException _) {
 
-            Thread.currentThread().interrupt();
             this.logger.error("Interrupted while joining, force quitting");
+            Thread.currentThread().interrupt();
         }
 
         this.logger.info("Closing connections...");
@@ -312,16 +308,21 @@ public final class ConnectionsTracker implements Closeable {
     }
 
     ///..
-    private Set<Integer> gatherListeningPorts(final ApplicationProperties applicationProperties) {
+    private Set<Pair<String, Integer>> gatherListeningInterfaces(final ApplicationProperties applicationProperties) {
 
-        final Set<Integer> listeningPorts = new HashSet<>();
+        final Set<Pair<String, Integer>> listeningInterfaces = new HashSet<>();
 
-        listeningPorts.addAll(applicationProperties.getSiteServers().stream().map(Pair::getB).toList());
-        listeningPorts.addAll(applicationProperties.getDashboardServers().stream().map(Pair::getB).toList());
-        listeningPorts.addAll(applicationProperties.getHttpPrivateProxyServers().stream().map(e -> e.getListeningAddress().getB()).toList());
-        listeningPorts.addAll(applicationProperties.getTcpServers().stream().map(e -> e.getListeningAddress().getB()).toList());
+        listeningInterfaces.addAll(applicationProperties.getPublicServers());
+        listeningInterfaces.addAll(applicationProperties.getPrivateServers());
 
-        return listeningPorts;
+        listeningInterfaces.addAll(applicationProperties.getTcpServers()
+
+            .stream()
+            .map(RawProxy::getListeningAddress)
+            .toList()
+        );
+
+        return listeningInterfaces;
     }
 
     ///..
@@ -341,12 +342,30 @@ public final class ConnectionsTracker implements Closeable {
     private void sweepTask() {
 
         final long sleepAmount = ApplicationProperties.SOCKET_SWEEPER_POLL_PERIOD.toMillis();
+        final long ioBufferPoolDurationMillis = ApplicationProperties.IO_BUFFER_POOL_DURATION.toMillis();
+
+        long ioBufferPoolAge = 0;
 
         while(!this.isClosed.get()) {
 
             for(final Connection connection : this.connections.values()) {
 
                 this.sweep(connection);
+            }
+
+            if(ioBufferPoolAge >= ioBufferPoolDurationMillis) {
+
+                for(final BufferPool bufferPool : this.bufferPools.values()) {
+
+                    bufferPool.clear();
+                }
+
+                ioBufferPoolAge = 0;
+            }
+
+            else {
+
+                ioBufferPoolAge += sleepAmount;
             }
 
             GenericUtils.silentSleep(sleepAmount);

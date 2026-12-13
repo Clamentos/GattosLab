@@ -6,7 +6,6 @@ import io.github.clamentos.gattoslab.configuration.components.HttpProxy;
 import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
-import io.github.clamentos.gattoslab.exceptions.ChartTooBigException;
 import io.github.clamentos.gattoslab.exceptions.MalformedExchangeException;
 import io.github.clamentos.gattoslab.observability.ObservabilityService;
 import io.github.clamentos.gattoslab.security.SessionService;
@@ -47,7 +46,12 @@ public final class Handler extends Responder {
     private final ConnectionsTracker connectionsTracker;
 
     ///
-    public Handler(final ObservabilityService observabilityService, final SessionService sessionService, final ConnectionsTracker connectionsTracker) {
+    public Handler(
+
+        final ObservabilityService observabilityService,
+        final SessionService sessionService,
+        final ConnectionsTracker connectionsTracker
+    ) {
 
         super(observabilityService);
 
@@ -76,6 +80,7 @@ public final class Handler extends Responder {
         else {
 
             final Api api = (Api)resource;
+            if(this.rejectMethodNotAllowed(exchange, api.getMethod())) return;
 
             switch(api) {
 
@@ -222,8 +227,6 @@ public final class Handler extends Responder {
 
             case LOGIN:
 
-                if(this.rejectMethodNotAllowed(exchange, HttpMethod.POST)) return;
-
                 final Pair<SecurityFailure, Long> loginResult = this.sessionService.login(exchange);
                 final SecurityFailure securityFailure = loginResult.getA();
 
@@ -242,28 +245,18 @@ public final class Handler extends Responder {
 
             case LOGOUT:
 
-                if(this.rejectMethodNotAllowed(exchange, HttpMethod.DELETE)) return;
-
                 this.sessionService.logout(exchange);
                 super.respond(exchange, HttpStatus.OK, ApplicationProperties.CLEAR_SITE_DATA_HEADERS);
 
             return;
 
-            case GET_SESSIONS:
-
-                if(this.rejectMethodNotAllowed(exchange, HttpMethod.GET)) return;
-                super.respond(exchange, HttpStatus.OK, MimeType.TXT, this.sessionService.getSessions());
-
-            return;
-
-            default: super.respond(exchange, HttpStatus.NOT_FOUND); return;
+            case GET_SESSIONS: super.respond(exchange, HttpStatus.OK, MimeType.TXT, this.sessionService.getSessions()); return;
+            default: return;
         }
     }
 
     ///..
     private void handleObservability(final HttpExchange exchange, final Api api) {
-
-        if(this.rejectMethodNotAllowed(exchange, HttpMethod.GET)) return;
 
         try {
 
@@ -289,11 +282,11 @@ public final class Handler extends Responder {
 
                 return;
 
-                default: super.respond(exchange, HttpStatus.NOT_FOUND); return;
+                default: return;
             }
         }
 
-        catch(final ChartTooBigException | IOException | ParseException exc) {
+        catch(final IOException | ParseException exc) {
 
             exchange.flagForClose();
 

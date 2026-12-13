@@ -46,18 +46,24 @@ function appendRow(entry, table) {
     const tr = document.createElement("div");
     tr.className = "table-data-row";
 
+    const sessionId = document.createElement("div");
     const fingerprint = document.createElement("div");
     const expiresAt = document.createElement("div");
 
+    sessionId.className = "table-data-elem";
+    sessionId.style.width = "45%";
+    sessionId.innerText = splits[0];
+
     fingerprint.className = "table-data-elem";
-    fingerprint.style.width = "75%";
-    fingerprint.innerText = splits[0];
+    fingerprint.style.width = "40%";
+    fingerprint.innerText = splits[1];
 
     expiresAt.className = "table-data-elem";
-    expiresAt.style.width = "25%";
+    expiresAt.style.width = "15%";
     expiresAt.style.textAlign = "center";
-    expiresAt.innerText = formatDate(new Date(Number.parseInt(splits[1])));
+    expiresAt.innerText = formatDate(new Date(Number.parseInt(splits[2])));
 
+    tr.appendChild(sessionId);
     tr.appendChild(fingerprint);
     tr.appendChild(expiresAt);
 

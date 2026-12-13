@@ -6,7 +6,6 @@ import io.github.clamentos.gattoslab.configuration.components.HttpProxy;
 import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
-import io.github.clamentos.gattoslab.security.components.AuthorizationAction;
 import io.github.clamentos.gattoslab.server.http.handling.components.MimeType;
 import io.github.clamentos.gattoslab.server.http.handling.components.resources.Api;
 import io.github.clamentos.gattoslab.server.http.handling.components.resources.Resource;
@@ -41,61 +40,57 @@ import lombok.Getter;
 public final class ResourceMappings {
 
     ///
-    private final Map<String, Map<String, StaticResource>> siteResourcesMappings;
-    private final Map<String, StaticResource> dashboardResourcesMappings;
+    private final Map<String, Map<String, StaticResource>> publicResourcesMappings;
+    private final Map<String, Map<String, StaticResource>> privateResourcesMappings;
 
     ///..
     private final Map<String, Pair<HttpProxy, Void>> knownPublicDomains;
+    private final Map<String, Pair<HttpProxy, Void>> knownPrivateDomains;
+    private final Set<String> privateApiDomains;
 
     ///
     public ResourceMappings(final ApplicationProperties applicationProperties) throws IOException, NoSuchAlgorithmException {
 
         final Logger logger = new Logger();
-        this.siteResourcesMappings = new HashMap<>();
+        final MessageDigest digester = MessageDigest.getInstance("SHA-256");
+        final String diskBasedResourcesPathPrefix = applicationProperties.getDiskBasedResourcesPathPrefix();
+        final Map<Path, Set<String>> publicResources = applicationProperties.getPublicResources();
+        final Map<Path, Set<String>> privateResources = applicationProperties.getPrivateResources();
 
-        final String siteDiskPathPrefix = applicationProperties.getSiteDiskBasedResourcesPathPrefix();
-        final Map<Path, Set<String>> siteResources = applicationProperties.getSiteResources();
-        final MessageDigest messageDigest = MessageDigest.getInstance("SHA-256");
+        this.publicResourcesMappings = this.generateDomainResourceMappings(logger, digester, publicResources, diskBasedResourcesPathPrefix, false);
+        this.privateResourcesMappings = this.generateDomainResourceMappings(logger, digester, privateResources, diskBasedResourcesPathPrefix, true);
 
-        for(final Entry<Path, Set<String>> siteResourcesMapping : siteResources.entrySet()) {
+        this.knownPublicDomains = this.generateKnownDomains(publicResources, applicationProperties.getHttpPublicProxyServers());
+        this.knownPrivateDomains = this.generateKnownDomains(privateResources, applicationProperties.getHttpPrivateProxyServers());
+        this.privateApiDomains = applicationProperties.getPrivateApiDomains();
 
-            final Set<String> domains = siteResourcesMapping.getValue();
+        final Pair<HttpProxy, Void> placeholder = new Pair<>(null, null);
 
-            final Map<String, StaticResource> mappings = this.generateSiteMappings(
+        for(final String privateApiDomain : this.privateApiDomains) {
 
-                logger,
-                messageDigest,
-                siteResourcesMapping.getKey(),
-                domains,
-                siteDiskPathPrefix
-            );
-
-            for(final String domain : domains) {
-
-                this.siteResourcesMappings.put(domain, mappings);
-            }
+            this.knownPrivateDomains.put(privateApiDomain, placeholder);
         }
-
-        this.dashboardResourcesMappings = this.generateDashboardMappings(logger, messageDigest, applicationProperties.getDashboardResourcesPath());
-        this.knownPublicDomains = this.generateKnownPublicDomains(siteResources, applicationProperties.getHttpPublicProxyServers());
     }
 
     ///
-    public Resource getSite(final String domain, final String path) {
+    public Resource getPublic(final String domain, final String path) {
 
-        final Map<String, StaticResource> domainMappings = this.siteResourcesMappings.get(domain);
+        final Map<String, StaticResource> domainMappings = this.publicResourcesMappings.get(domain);
         if(domainMappings == null) return null;
 
         return domainMappings.get(path);
     }
 
     ///..
-    public Resource getDashboard(final String path) {
+    public Resource getPrivate(final String domain, final String path) {
 
-        final Resource resource = this.dashboardResourcesMappings.get(path);
+        final Map<String, StaticResource> domainMappings = this.privateResourcesMappings.get(domain);
+        if(domainMappings == null) return null;
+
+        final StaticResource resource = domainMappings.get(path);
         if(resource != null) return resource;
 
-        return Api.decode(path);
+        return this.privateApiDomains.contains(domain) ? Api.decode(path) : null;
     }
 
     ///..
@@ -104,14 +99,57 @@ public final class ResourceMappings {
         return this.knownPublicDomains.get(domain);
     }
 
+    ///..
+    public Pair<HttpProxy, Void> getPrivateDomainInformation(final String domain) {
+
+        return this.knownPrivateDomains.get(domain);
+    }
+
     ///.
-    private Map<String, StaticResource> generateSiteMappings(
+    private Map<String, Map<String, StaticResource>> generateDomainResourceMappings(
 
         final Logger logger,
-        final MessageDigest messageDigest,
+        final MessageDigest digester,
+        final Map<Path, Set<String>> resources,
+        final String diskBasedResourcesPathPrefix,
+        final boolean isPrivate
+
+    ) throws IOException {
+
+        final Map<String, Map<String, StaticResource>> domainResourceMappings = new HashMap<>();
+
+        for(final Entry<Path, Set<String>> resourceMapping : resources.entrySet()) {
+
+            final Set<String> domains = resourceMapping.getValue();
+
+            final Map<String, StaticResource> mappings = this.generateResourceMappings(
+
+                logger,
+                digester,
+                resourceMapping.getKey(),
+                domains,
+                diskBasedResourcesPathPrefix,
+                isPrivate
+            );
+
+            for(final String domain : domains) {
+
+                domainResourceMappings.put(domain, mappings);
+            }
+        }
+
+        return domainResourceMappings;
+    }
+
+    ///..
+    private Map<String, StaticResource> generateResourceMappings(
+
+        final Logger logger,
+        final MessageDigest digester,
         final Path siteResources,
         final Set<String> domains,
-        final String siteDiskBasedResourcesPathPrefix
+        final String siteDiskBasedResourcesPathPrefix,
+        final boolean isPrivate
 
     ) throws IOException {
 
@@ -131,16 +169,17 @@ public final class ResourceMappings {
             final Path diskPath = path.contains(siteDiskBasedResourcesPathPrefix) ? prefixedPath : null;
             final byte[] compressedContent = diskPath == null ? this.compress(prefixedPath) : null;
             final MimeType mimeType = this.decodeMimeType(path, logger);
-            final String cspHeaderValue = this.calculateCspHeader(mimeType, prefixedPath, messageDigest);
+            final String cspHeaderValue = this.calculateCspHeader(mimeType, prefixedPath, digester);
+            final boolean isAuthenticated = isPrivate && !path.contains(ApplicationProperties.LOGIN_PATH);
 
             mappings.put(path.replace('\\', '/'), new StaticResource(
 
-                AuthorizationAction.ALLOW,
                 mimeType,
-                true,
+                !isAuthenticated,
                 diskPath,
                 cspHeaderValue,
-                compressedContent
+                compressedContent,
+                isAuthenticated
             ));
 
             if(compressedContent != null) compressedSiteSize += compressedContent.length;
@@ -156,80 +195,22 @@ public final class ResourceMappings {
     }
 
     ///..
-    private Map<String, StaticResource> generateDashboardMappings(
+    private Map<String, Pair<HttpProxy, Void>> generateKnownDomains(final Map<Path, Set<String>> resources, final Set<HttpProxy> httpProxyServers) {
 
-        final Logger logger,
-        final MessageDigest messageDigest,
-        final Path dashboardResources
-
-    ) throws IOException {
-
-        final Path[] dashboardPaths = this.walk(dashboardResources);
-        final Map<String, StaticResource> mappings = HashMap.newHashMap(dashboardPaths.length + 2);
-
-        long compressedSiteSize = 0;
-
-        for(final Path prefixedPath : dashboardPaths) {
-
-            final String path =
-
-                File.separatorChar +
-                prefixedPath.subpath(ApplicationProperties.RESOURCES_SUBPATH_INDEX, prefixedPath.getNameCount()).toString()
-            ;
-
-            final byte[] compressedContent = this.compress(prefixedPath);
-            final MimeType mimeType = this.decodeMimeType(path, logger);
-            final String cspHeaderValue = this.calculateCspHeader(mimeType, prefixedPath, messageDigest);
-
-            final AuthorizationAction authorizationAction = path.contains(ApplicationProperties.LOGIN_PATH) ?
-
-                AuthorizationAction.ALLOW :
-                AuthorizationAction.REDIRECT
-            ;
-
-            mappings.put(path.replace('\\', '/'), new StaticResource(
-
-                authorizationAction,
-                mimeType,
-                false,
-                null,
-                cspHeaderValue,
-                compressedContent
-            ));
-
-            compressedSiteSize += compressedContent.length;
-        }
-
-        final StaticResource homepage = mappings.get(ApplicationProperties.HOMEPAGE_PATH);
-
-        mappings.put("", homepage);
-        mappings.put("/", homepage);
-
-        logger.info("Dashboard size: " + GenericUtils.formatSize(compressedSiteSize));
-        return mappings;
-    }
-
-    ///..
-    private Map<String, Pair<HttpProxy, Void>> generateKnownPublicDomains(
-
-        final Map<Path, Set<String>> siteResources,
-        final Set<HttpProxy> httpPublicProxyServers
-    ) {
-
-        final Pair<HttpProxy, Void> publicResourcesConfig = new Pair<>(null, null);
+        final Pair<HttpProxy, Void> resourcesConfig = new Pair<>(null, null);
         final Map<String, Pair<HttpProxy, Void>> mappings = new HashMap<>();
 
-        for(final Set<String> domains : siteResources.values()) {
+        for(final Set<String> domains : resources.values()) {
 
             for(final String domain : domains) {
 
-                mappings.put(domain, publicResourcesConfig);
+                mappings.put(domain, resourcesConfig);
             }
         }
 
-        for(final HttpProxy httpPublicProxyServer : httpPublicProxyServers) {
+        for(final HttpProxy httpProxyServer : httpProxyServers) {
 
-            mappings.put(httpPublicProxyServer.getDomain(), new Pair<>(httpPublicProxyServer, null));
+            mappings.put(httpProxyServer.getDomain(), new Pair<>(httpProxyServer, null));
         }
 
         return mappings;
@@ -276,15 +257,15 @@ public final class ResourceMappings {
     }
 
     ///..
-    private String calculateCspHeader(final MimeType mimeType, final Path path, final MessageDigest messageDigest)
+    private String calculateCspHeader(final MimeType mimeType, final Path path, final MessageDigest digester)
     throws IOException, IllegalArgumentException {
 
         String cspHeaderValue = null;
 
         if(mimeType == MimeType.HTML) {
 
-            String cspScriptHashes = this.calculateCspHashes(path, "<script", "</script>", messageDigest);
-            String cspStyleHashes = this.calculateCspHashes(path, "<style", "</style>", messageDigest);
+            String cspScriptHashes = this.calculateCspHashes(path, "<script", "</script>", digester);
+            String cspStyleHashes = this.calculateCspHashes(path, "<style", "</style>", digester);
 
             if(cspScriptHashes != null || cspStyleHashes != null) {
 
@@ -302,7 +283,7 @@ public final class ResourceMappings {
     }
 
     ///..
-    private String calculateCspHashes(final Path path, final String startPattern, final String endPattern, final MessageDigest messageDigest)
+    private String calculateCspHashes(final Path path, final String startPattern, final String endPattern, final MessageDigest digester)
     throws IOException, IllegalArgumentException {
 
         final String html = Files.readString(path);
@@ -335,7 +316,7 @@ public final class ResourceMappings {
                 }
 
                 hashes.append("'sha256-");
-                hashes.append(Base64.getEncoder().encode(messageDigest.digest(buffer.toString().getBytes(StandardCharsets.UTF_8))));
+                hashes.append(Base64.getEncoder().encode(digester.digest(buffer.toString().getBytes(StandardCharsets.UTF_8))));
                 hashes.append("' ");
             }
 

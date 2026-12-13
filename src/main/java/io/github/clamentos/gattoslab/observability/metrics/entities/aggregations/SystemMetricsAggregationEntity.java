@@ -1,6 +1,10 @@
 package io.github.clamentos.gattoslab.observability.metrics.entities.aggregations;
 
 ///
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+
+///..
 import lombok.Getter;
 import lombok.Setter;
 
@@ -15,34 +19,23 @@ public final class SystemMetricsAggregationEntity {
     private static final String[] probeNames = {
 
         "Platform threads",
-
         "Classes loaded",
-
-        "Sockets active",
-        "Sockets opened",
-        "Sockets closed",
-
         "Connected IPs",
-
         "File reads",
         "File writes",
         "Socket reads",
         "Socket writes",
-
         "GC counts",
         "GC pauses (ms)",
-
         "CPU load JVM user",
         "CPU load JVM system",
         "CPU load machine total",
-
         "System memory used",
         "Meta space used",
         "Heap used",
-
         "Storage used",
-
-        "Equilibrium"
+        "Equilibrium",
+        "Sockets active"
     };
 
     ///..
@@ -64,8 +57,6 @@ public final class SystemMetricsAggregationEntity {
     private long platformThreads;               // spot               (+-)  -> avg [count]
     private long classesLoaded;                 // spot               (+-)  -> avg [count]
     private long sockets;                       // spot               (+-)  -> avg [count]
-    private long socketsOpened;                 // spot               (+)   -> max [count]
-    private long socketsClosed;                 // spot               (+)   -> max [count]
     private long connectedIps;                  // spot               (+-)  -> avg [count]
     private long fileReads;                     // accumulate & reset (+-)  -> sum [count]
     private long fileWrites;                    // accumulate & reset (+-)  -> sum [count]
@@ -81,6 +72,9 @@ public final class SystemMetricsAggregationEntity {
     private long heapUsed;                      // spot               (+-)  -> avg [bytes]
     private long storageUsed;                   // spot               (+-)  -> avg [bytes]
     private long requestMetricsEquilibrium;     // spot               (+-)  -> sum [pressure]
+
+    private Map<String, AtomicLong> socketsOpened;
+    private Map<String, AtomicLong> socketsClosed;
 
     ///..
     private long count;

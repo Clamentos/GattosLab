@@ -22,7 +22,7 @@ public final class HttpProxy extends RawProxy {
     ///
     public HttpProxy(final String domain, final Pair<String, Integer> destinationAddress, final int keepAliveDuration) {
 
-        super(null, destinationAddress, keepAliveDuration, false);
+        super(destinationAddress, keepAliveDuration);
 
         this.domain = domain;
         this.isAuthenticated = false;
@@ -31,15 +31,15 @@ public final class HttpProxy extends RawProxy {
     ///..
     public HttpProxy(
 
-        final Pair<String, Integer> listeningAddress,
+        final String domain,
         final Pair<String, Integer> destinationAddress,
-        final boolean isAuthenticated,
-        final int keepAliveDuration
+        final int keepAliveDuration,
+        final boolean isAuthenticated
     ) {
 
-        super(listeningAddress, destinationAddress, keepAliveDuration, false);
+        super(destinationAddress, keepAliveDuration);
 
-        this.domain = null;
+        this.domain = domain;
         this.isAuthenticated = isAuthenticated;
     }
 

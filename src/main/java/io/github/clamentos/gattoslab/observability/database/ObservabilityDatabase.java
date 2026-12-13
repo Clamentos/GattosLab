@@ -2,6 +2,7 @@ package io.github.clamentos.gattoslab.observability.database;
 
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
+import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.observability.logging.entities.LogEvent;
 import io.github.clamentos.gattoslab.observability.metrics.entities.RequestMetricsEntity;
 import io.github.clamentos.gattoslab.observability.metrics.entities.SystemMetricsEntity;
@@ -18,6 +19,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -142,6 +144,20 @@ public final class ObservabilityDatabase {
         .map(line -> {
 
             final List<String> entityComponents = GenericUtils.fastSplit(line, ApplicationProperties.FIELD_SEPARATOR);
+            final List<Pair<String, Long>> connectionOpenedEventCounters = new ArrayList<>();
+            final List<Pair<String, Long>> connectionClosedEventCounters = new ArrayList<>();
+
+            for(final String split : GenericUtils.fastSplit(entityComponents.get(19), ApplicationProperties.ARRAY_SEPARATOR)) {
+
+                final List<String> keyValue = GenericUtils.fastSplit(split, ApplicationProperties.KEY_VALUE_SEPARATOR);
+                connectionOpenedEventCounters.add(new Pair<>(keyValue.get(0), Long.parseLong(keyValue.get(1))));
+            }
+
+            for(final String split : GenericUtils.fastSplit(entityComponents.get(20), ApplicationProperties.ARRAY_SEPARATOR)) {
+
+                final List<String> keyValue = GenericUtils.fastSplit(split, ApplicationProperties.KEY_VALUE_SEPARATOR);
+                connectionClosedEventCounters.add(new Pair<>(keyValue.get(0), Long.parseLong(keyValue.get(1))));
+            }
 
             return new SystemMetricsEntity(
 
@@ -164,8 +180,8 @@ public final class ObservabilityDatabase {
                 Long.parseLong(entityComponents.get(16)),
                 Long.parseLong(entityComponents.get(17)),
                 Long.parseLong(entityComponents.get(18)),
-                Long.parseLong(entityComponents.get(19)),
-                Long.parseLong(entityComponents.get(20))
+                connectionOpenedEventCounters,
+                connectionClosedEventCounters
             );
         });
     }
@@ -174,13 +190,13 @@ public final class ObservabilityDatabase {
     private Stream<String> fetch(final long startTime, final long endTime, final ObservabilityDirectory<?> directory, final Predicate<String> filter)
     throws IOException {
 
-        try(final Stream<Path> files = Files.list(directory.getDirectory())) {
+        try {
 
-            return this.filterFiles(directory, files, startTime, endTime).flatMap(file -> {
+            return this.filterFiles(directory, Files.list(directory.getDirectory()), startTime, endTime).flatMap(file -> {
 
-                try(final Stream<String> lines = Files.lines(file, StandardCharsets.ISO_8859_1)) {
+                try {
 
-                    return lines;
+                    return Files.lines(file, StandardCharsets.ISO_8859_1);
                 }
 
                 catch(final IOException exc) {

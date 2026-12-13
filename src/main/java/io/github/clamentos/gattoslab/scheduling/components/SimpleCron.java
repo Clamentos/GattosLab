@@ -29,14 +29,14 @@ public final class SimpleCron {
     private long nextTriggerTimestamp;
 
     ///
-    public SimpleCron(final Logger logger, final String simpleCron, final Consumer<Long> task, final String name)
-    throws IllegalArgumentException {
+    public SimpleCron(final Logger logger, final String simpleCron, final Consumer<Long> task, final String name) throws IllegalArgumentException {
 
         this.logger = logger;
 
-        this.period = this.decodePeriod(simpleCron);
         this.task = task;
         this.name = name;
+
+        this.period = this.decodePeriod(simpleCron);
 
         final long now = System.currentTimeMillis();
         this.nextTriggerTimestamp = now + this.period - (now % this.period);
@@ -48,6 +48,8 @@ public final class SimpleCron {
         if(timestamp >= this.nextTriggerTimestamp) {
 
             final long id = idReference[0];
+
+            idReference[0]++;
             this.nextTriggerTimestamp += this.period;
 
             final Thread worker = GenericUtils.createVirtualThread(this.name + '-' + id, () -> {
@@ -67,7 +69,6 @@ public final class SimpleCron {
 
             workers.put(id, worker);
             worker.start();
-            idReference[0]++;
         }
     }
 
@@ -91,10 +92,7 @@ public final class SimpleCron {
             }
         }
 
-        else {
-
-            throw new IllegalArgumentException("Malformed cron expression '" + simpleCron + "'");
-        }
+        throw new IllegalArgumentException("Malformed cron expression '" + simpleCron + "'");
     }
 
     ///

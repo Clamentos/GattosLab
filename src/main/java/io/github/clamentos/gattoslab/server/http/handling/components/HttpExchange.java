@@ -122,6 +122,7 @@ public final class HttpExchange {
     ) throws IOException {
 
         this.responseHeaders.putAll(ApplicationProperties.EXTRA_HEADERS);
+
         if(mimeType != null) this.responseHeaders.put(HttpHeader.CONTENT_TYPE, mimeType.getResponseValue());
         if(cspPolicy != null) this.responseHeaders.put(HttpHeader.CONTENT_SECURITY_POLICY, cspPolicy);
 

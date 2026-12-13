@@ -43,8 +43,8 @@ public final class SystemMetricsEntity implements Entity {
     private final long requestMetricsEquilibrium;
 
     ///..
-    private final List<Pair<Integer, Integer>> socketsOpened;
-    private final List<Pair<Integer, Integer>> socketsClosed;
+    private final List<Pair<String, Long>> socketsOpened;
+    private final List<Pair<String, Long>> socketsClosed;
 
     ///
     @Override
@@ -95,15 +95,15 @@ public final class SystemMetricsEntity implements Entity {
     }
 
     ///.
-    private void writeSocketsCount(final List<Pair<Integer, Integer>> socketsCount, final StreamWriter writer) throws IOException {
+    private void writeSocketsCount(final List<Pair<String, Long>> socketsCount, final StreamWriter writer) throws IOException {
 
         final int length = socketsCount.size();
 
         for(int i = 0; i < length; i++) {
 
-            final Pair<Integer, Integer> count = socketsCount.get(i);
+            final Pair<String, Long> count = socketsCount.get(i);
 
-            writer.write(Long.toString(count.getA()));
+            writer.write(count.getA());
             writer.write(ApplicationProperties.KEY_VALUE_SEPARATOR);
             writer.write(Long.toString(count.getB()));
 

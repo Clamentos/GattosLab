@@ -30,7 +30,7 @@ public final class ProxyConnection extends Connection {
         final Pair<String, Integer> destinationAddress = httpProxy.getDestinationAddress();
         final Socket socket = new Socket(destinationAddress.getA(), destinationAddress.getB());
 
-        super(socket, null, httpProxy.getKeepAliveDuration());
+        super(socket, null, null, httpProxy.getKeepAliveDuration());
 
         this.reader = new SocketReader(socket.getInputStream(), inputBuffer, ApplicationProperties.MAX_HTTP_PROXY_RESPONSE_SIZE);
         this.writer = new StreamWriter(socket.getOutputStream(), outputBuffer);

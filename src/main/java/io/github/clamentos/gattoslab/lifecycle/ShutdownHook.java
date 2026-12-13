@@ -72,12 +72,6 @@ public class ShutdownHook implements Runnable {
     ///.
     private void tryClose(final Object closeable) {
 
-        if(closeable == null) {
-
-            this.logger.warning("Closeable was null");
-            return;
-        }
-
         final String closeableClassName = closeable.getClass().getSimpleName();
 
         try {

@@ -8,6 +8,8 @@ import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
 import io.github.clamentos.gattoslab.server.Server;
 import io.github.clamentos.gattoslab.server.components.Acceptor;
+import io.github.clamentos.gattoslab.server.components.SocketReader;
+import io.github.clamentos.gattoslab.server.components.connection.BufferType;
 import io.github.clamentos.gattoslab.server.components.connection.Connection;
 import io.github.clamentos.gattoslab.server.components.connection.ConnectionsTracker;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
@@ -52,13 +54,19 @@ public final class TunnelServer extends Server {
 
         catch(final InterruptedException _) {
 
-            Thread.currentThread().interrupt();
             super.logger.error("Interrupted while closing, force quitting");
+            Thread.currentThread().interrupt();
         }
     }
 
     ///.
-    private void accept(final ServerSocket serverSocket, final Pair<String, Integer> destination, final int keepAliveDuration) {
+    private void accept(
+
+        final ServerSocket serverSocket,
+        final Pair<String, Integer> listeningAddress,
+        final Pair<String, Integer> destination,
+        final int keepAliveDuration
+    ) {
 
         while(!super.isClosed.get()) {
 
@@ -69,7 +77,7 @@ public final class TunnelServer extends Server {
                 GenericUtils.spawnVirtualThread(
 
                     "gattos-lab-tcp-client-to-proxy-worker",
-                    () -> this.tcpClientToProxy(client, destination, keepAliveDuration)
+                    () -> this.tcpClientToProxy(client, listeningAddress, destination, keepAliveDuration)
                 );
             }
 
@@ -81,17 +89,24 @@ public final class TunnelServer extends Server {
     }
 
     ///..
-    private void tcpClientToProxy(final Socket client, final Pair<String, Integer> destination, final int keepAliveDuration) {
+    private void tcpClientToProxy(
 
-        final Connection connection = super.connectionsTracker.createConnection(client);
+        final Socket client,
+        final Pair<String, Integer> listeningAddress,
+        final Pair<String, Integer> destination,
+        final int keepAliveDuration
+    ) {
+
+        final Connection connection = super.connectionsTracker.createConnection(client, listeningAddress);
         if(connection == null) return;
 
         final int lingerAmount = (int)ApplicationProperties.SOCKET_LINGER_DURATION.toSeconds();
+        final boolean doLinger = lingerAmount > 0;
+
         Thread tcpTransmitter = null;
+        byte[] buffer = null;
 
         try(final Socket proxyConnection = new Socket(destination.getA(), destination.getB())) {
-
-            final boolean doLinger = lingerAmount > 0;
 
             client.setSoLinger(doLinger, lingerAmount);
             client.setTcpNoDelay(ApplicationProperties.SOCKET_TCP_NO_DELAY);
@@ -107,7 +122,10 @@ public final class TunnelServer extends Server {
                 () -> this.tcpProxyToClient(connection, proxyConnection)
             );
 
-            client.getInputStream().transferTo(proxyConnection.getOutputStream());
+            buffer = super.connectionsTracker.aquireBuffer(BufferType.TCP_PROXY);
+            final SocketReader reader = new SocketReader(client.getInputStream(), buffer, Long.MAX_VALUE);
+
+            reader.transferTo(proxyConnection.getOutputStream(), Long.MAX_VALUE);
         }
 
         catch(final IOException | RuntimeException exc) {
@@ -115,6 +133,7 @@ public final class TunnelServer extends Server {
             if(connection.getAge() > 0) this.connectionsTracker.logException(exc);
         }
 
+        if(buffer != null) super.connectionsTracker.releaseBuffer(BufferType.TCP_PROXY, buffer);
         super.connectionsTracker.removeConnection(connection);
 
         try {
@@ -127,23 +146,28 @@ public final class TunnelServer extends Server {
 
         catch(final InterruptedException _) {
 
-            Thread.currentThread().interrupt();
             super.logger.error("Interrupted while joining, force quitting");
+            Thread.currentThread().interrupt();
         }
     }
 
     ///..
     private void tcpProxyToClient(final Connection client, final Socket proxyConnection) {
 
+        final byte[] buffer = super.connectionsTracker.aquireBuffer(BufferType.TCP_PROXY);
+
         try {
 
-            proxyConnection.getInputStream().transferTo(client.getSocket().getOutputStream());
+            final SocketReader reader = new SocketReader(proxyConnection.getInputStream(), buffer, Long.MAX_VALUE);
+            reader.transferTo(client.getSocket().getOutputStream(), Long.MAX_VALUE);
         }
 
         catch(final IOException | RuntimeException exc) {
 
             if(client.getAge() > 0) this.connectionsTracker.logException(exc);
         }
+
+        super.connectionsTracker.releaseBuffer(BufferType.TCP_PROXY, buffer);
     }
 
     ///..
@@ -159,7 +183,7 @@ public final class TunnelServer extends Server {
             final Thread acceptorThread = GenericUtils.spawnVirtualThread(
 
                 "gattos-lab-tcp-acceptor-task-" + i,
-                () -> this.accept(serverSocket, proxy.getDestinationAddress(), proxy.getKeepAliveDuration())
+                () -> this.accept(serverSocket, proxy.getListeningAddress(), proxy.getDestinationAddress(), proxy.getKeepAliveDuration())
             );
 
             newTunnels[i++] = new Acceptor(serverSocket, acceptorThread);

@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 ///..
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
-import io.github.clamentos.gattoslab.security.components.AuthorizationAction;
 import io.github.clamentos.gattoslab.server.http.handling.components.HttpMethod;
 import io.github.clamentos.gattoslab.server.http.handling.components.HttpStatus;
 import io.github.clamentos.gattoslab.server.http.handling.components.resources.Api;
@@ -67,11 +66,11 @@ class DashboardAuthTests extends ApplicationTests {
     ///..
     @ParameterizedTest
     @MethodSource("dashboardPaths")
-    void pagesNotLoggedIn(final String path, final AuthorizationAction action) throws Exception {
+    void pagesNotLoggedIn(final String path, final boolean isAuthenticated) throws Exception {
 
         final HttpResponse<byte[]> response = exchange(DASHBOARD_PORT, path, HttpMethod.GET, Map.of());
 
-        if(action == AuthorizationAction.REDIRECT) {
+        if(isAuthenticated) {
 
             assertEquals(HttpStatus.SEE_OTHER.getCode(), response.statusCode());
             assertEquals(ApplicationProperties.LOGIN_PATH, response.headers().firstValue("Location").orElse(null));
@@ -94,7 +93,7 @@ class DashboardAuthTests extends ApplicationTests {
     ///..
     @ParameterizedTest
     @MethodSource("dashboardPaths")
-    void pagesLoggedIn(final String path, final AuthorizationAction ignore) throws Exception {
+    void pagesLoggedIn(final String path, final boolean ignore) throws Exception {
 
         final String sessionId = login(TEST_PASSWORD);
 
@@ -198,10 +197,11 @@ class DashboardAuthTests extends ApplicationTests {
 
         return Application.exposeResourceMappingsForTests()
 
-            .getDashboardResourcesMappings()
+            .getPrivateResourcesMappings()
+            .get(HOST + ":" + DASHBOARD_PORT)
             .entrySet()
             .stream()
-            .map(entry -> Arguments.of(entry.getKey(), entry.getValue().getAuthorizationAction()))
+            .map(entry -> Arguments.of(entry.getKey(), entry.getValue()))
         ;
     }
 

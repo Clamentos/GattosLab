@@ -28,8 +28,8 @@ public final class BatchScheduler implements Closeable {
     private final Map<Long, Thread> workers;
 
     ///..
-    private final Thread scheduler;
     private final AtomicBoolean isClosed;
+    private final Thread scheduler;
 
     ///
     public BatchScheduler() {
@@ -60,23 +60,27 @@ public final class BatchScheduler implements Closeable {
     @Override
     public void close() {
 
-        this.logger.info("Begin shutdown...");
+        if(this.isClosed.compareAndSet(false, true)) {
 
-        this.isClosed.set(true);
-        final Duration timeout = ApplicationProperties.SCHEDULER_SHUTDOWN_TIMEOUT.multipliedBy(Math.max(this.workers.size(), 1));
+            this.logger.info("Begin shutdown...");
+            final Duration timeout = ApplicationProperties.SCHEDULER_SHUTDOWN_TIMEOUT.multipliedBy(Math.max(this.workers.size(), 1));
 
-        try {
+            try {
 
-            if(!this.scheduler.join(timeout)) this.logger.warning("Timed-out while joining");
+                if(!this.scheduler.join(timeout)) {
+
+                    this.logger.warning("Timed-out while joining");
+                }
+            }
+
+            catch(final InterruptedException _) {
+
+                this.logger.error("Interrupted wile joining, force quitting");
+                Thread.currentThread().interrupt();
+            }
+
+            this.logger.info("End shutdown");
         }
-
-        catch(final InterruptedException _) {
-
-            this.logger.error("Interrupted wile joining, force quitting");
-            Thread.currentThread().interrupt();
-        }
-
-        this.logger.info("End shutdown");
     }
 
     ///.
@@ -107,7 +111,10 @@ public final class BatchScheduler implements Closeable {
 
             try {
 
-                if(!worker.join(ApplicationProperties.SCHEDULER_SHUTDOWN_TIMEOUT)) this.logger.warning("Timed-out while joining '" + name + "'");
+                if(!worker.join(ApplicationProperties.SCHEDULER_SHUTDOWN_TIMEOUT)) {
+
+                    this.logger.warning("Timed-out while joining '" + name + "'");
+                }
             }
 
             catch(final InterruptedException _) {

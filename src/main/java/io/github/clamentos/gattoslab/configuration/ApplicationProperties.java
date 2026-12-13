@@ -39,7 +39,7 @@ public final class ApplicationProperties {
     public static final char CARRIAGE_RETURN_REPLACEMENT = '\u0002';
     public static final char FIELD_SEPARATOR = '|';
     public static final char ARRAY_SEPARATOR = ',';
-    public static final char KEY_VALUE_SEPARATOR = ':';
+    public static final char KEY_VALUE_SEPARATOR = '@';
     public static final char LOG_SQUASH_COUNTS_CHAR = '#';
     public static final String FINGERPRINT_SEPARATOR = " >> ";
     public static final String EXCHANGE_STRING_SEPARATOR = " >> ";
@@ -59,6 +59,7 @@ public final class ApplicationProperties {
     public static final Duration SOCKET_LINGER_DURATION = Duration.ofSeconds(1);
     public static final Duration HTTP_SERVER_KEEP_ALIVE_DURATION = Duration.ofMinutes(2);
     public static final Duration HTTP_SERVER_PRELIMINARY_READ_TIMEOUT = Duration.ofSeconds(2);
+    public static final Duration IO_BUFFER_POOL_DURATION = Duration.ofMinutes(20);
 
     ///..
     public static final Duration RATE_LIMIT_BLOCK_DURATION = Duration.ofMinutes(1);
@@ -158,18 +159,17 @@ public final class ApplicationProperties {
     private final String sslKeyStorePassword;
 
     ///..
-    private final Set<Pair<String, Integer>> siteServers;
-    private final Map<Path, Set<String>> siteResources;
-    private final Set<String> siteAllowedOrigins;
-    private final String siteDiskBasedResourcesPathPrefix;
+    private final Set<Pair<String, Integer>> publicServers;
+    private final Map<Path, Set<String>> publicResources;
+    private final Set<String> publicAllowedOrigins;
 
     ///..
-    private final Set<Pair<String, Integer>> dashboardServers;
-    private final Path dashboardResourcesPath;
-    private final Set<String> dashboardAllowedOrigins;
+    private final Set<Pair<String, Integer>> privateServers;
+    private final Map<Path, Set<String>> privateResources;
+    private final Set<String> privateApiDomains;
+    private final Set<String> privateAllowedOrigins;
     private final String loginPasswordHash;
     private final String cookieProperties;
-    private final Duration observabilityRetention;
 
     ///..
     private final Set<HttpProxy> httpPublicProxyServers;
@@ -184,6 +184,10 @@ public final class ApplicationProperties {
     private final Path systemMetricsFilePathTemplate;
     private final Path ipv4BlocklistPath;
     private final Path ipv6BlocklistPath;
+
+    ///..
+    private final String diskBasedResourcesPathPrefix;
+    private final Duration observabilityRetention;
 
     ///..
     private final String rateLimitReplenishCron;
@@ -207,19 +211,17 @@ public final class ApplicationProperties {
 
         this.sslKeyStorePath = Path.of(this.resolveProperty(properties, "sslKeyStorePath", String.class, false));
         this.sslKeyStorePassword = this.resolveProperty(properties, "sslKeyStorePassword", String.class, false);
-        this.siteServers = this.parseServers(this.resolveProperty(properties, "siteServers", String.class, false));
-        this.siteResources = this.parseResources(this.resolveProperty(properties, "siteResources", String.class, false));
-        this.siteAllowedOrigins = this.parseSet(this.resolveProperty(properties, "siteAllowedOrigins", String.class, false));
-        this.siteDiskBasedResourcesPathPrefix = this.resolveProperty(properties, "siteDiskBasedResourcesPathPrefix", String.class, true);
-        this.dashboardServers = this.parseServers(this.resolveProperty(properties, "dashboardServers", String.class, false));
-        this.dashboardResourcesPath = Path.of(this.resolveProperty(properties, "dashboardResourcesPath", String.class, false));
-        this.dashboardAllowedOrigins = this.parseSet(this.resolveProperty(properties, "dashboardAllowedOrigins", String.class, false));
+
+        this.publicServers = this.parseServers(this.resolveProperty(properties, "publicServers", String.class, false));
+        this.publicResources = this.parseResources(this.resolveProperty(properties, "publicResources", String.class, false));
+        this.publicAllowedOrigins = this.parseSet(this.resolveProperty(properties, "publicAllowedOrigins", String.class, false));
+
+        this.privateServers = this.parseServers(this.resolveProperty(properties, "privateServers", String.class, false));
+        this.privateResources = this.parseResources(this.resolveProperty(properties, "privateResources", String.class, false));
+        this.privateApiDomains = this.parseSet(this.resolveProperty(properties, "privateApiDomains", String.class, false));
+        this.privateAllowedOrigins = this.parseSet(this.resolveProperty(properties, "privateAllowedOrigins", String.class, false));
         this.loginPasswordHash = this.resolveProperty(properties, "loginPasswordHash", String.class, false);
         this.cookieProperties = this.resolveProperty(properties, "cookieProperties", String.class, false);
-
-        final int observabilityRetentionDays = this.resolveProperty(properties, "observabilityRetentionDays", Integer.class, false);
-        if(observabilityRetentionDays <= 0) throw new IllegalArgumentException("Observability retention days must be greater than 0");
-        this.observabilityRetention = Duration.ofDays(observabilityRetentionDays);
 
         this.httpPublicProxyServers = this.parsePublicHttpProxies(this.resolveProperty(properties, "httpPublicProxyServers", String.class, true));
         this.httpPrivateProxyServers = this.parsePrivateHttpProxies(this.resolveProperty(properties, "httpPrivateProxyServers", String.class, true));
@@ -234,6 +236,12 @@ public final class ApplicationProperties {
         this.systemMetricsFilePathTemplate = Path.of(this.resolveProperty(properties, "systemMetricsFilePathTemplate", String.class, false));
         this.ipv4BlocklistPath = Path.of(this.resolveProperty(properties, "ipv4BlocklistPath", String.class, false));
         this.ipv6BlocklistPath = Path.of(this.resolveProperty(properties, "ipv6BlocklistPath", String.class, false));
+
+        this.diskBasedResourcesPathPrefix = this.resolveProperty(properties, "diskBasedResourcesPathPrefix", String.class, true);
+
+        final int observabilityRetentionDays = this.resolveProperty(properties, "observabilityRetentionDays", Integer.class, false);
+        if(observabilityRetentionDays <= 0) throw new IllegalArgumentException("Observability retention days must be greater than 0");
+        this.observabilityRetention = Duration.ofDays(observabilityRetentionDays);
 
         this.rateLimitReplenishCron = this.resolveProperty(properties, "rateLimitReplenishCron", String.class, false);
         this.squashingLoggerLogCron = this.resolveProperty(properties, "squashingLoggerLogCron", String.class, false);
@@ -337,17 +345,17 @@ public final class ApplicationProperties {
         for(int i = 0; i < length; i++) {
 
             final List<String> components = GenericUtils.fastSplit(splits.get(i), FIELD_SEPARATOR);
-            if(components.size() != 6) throw new IllegalArgumentException("Private HTTP proxies must be composed of 6 components");
+            if(components.size() != 5) throw new IllegalArgumentException("Private HTTP proxies must be composed of 5 components");
 
-            final int keepAliveDuration = Integer.parseInt(components.get(5));
+            final int keepAliveDuration = Integer.parseInt(components.get(3));
             if(keepAliveDuration < 0) throw new IllegalArgumentException("HTTP proxy keep alive duration cannot be negative");
 
             proxies.add(new HttpProxy(
 
-                new Pair<>(components.get(0), this.parseAndValidatePort(components.get(1))),
-                new Pair<>(components.get(2), this.parseAndValidatePort(components.get(3))),
-                Boolean.parseBoolean(components.get(4)),
-                keepAliveDuration
+                components.get(0),
+                new Pair<>(components.get(1), this.parseAndValidatePort(components.get(2))),
+                keepAliveDuration,
+                Boolean.parseBoolean(components.get(4))
             ));
         }
 

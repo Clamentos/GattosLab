@@ -46,6 +46,7 @@ public final class SessionService {
     ///..
     private final byte[] loginPasswordHash;
     private final String cookieProperties;
+    private final long sessionDurationMillis;
     private final Map<SecurityFailure, Pair<SecurityFailure, Long>> failuresCache;
 
     ///..
@@ -65,10 +66,9 @@ public final class SessionService {
 
         this.randomness = SecureRandom.getInstanceStrong();
 
-        final HexFormat hexer = HexFormat.of();
-
-        this.loginPasswordHash = hexer.parseHex(new String(applicationProperties.getLoginPasswordHash().getBytes(StandardCharsets.ISO_8859_1)));
+        this.loginPasswordHash = HexFormat.of().parseHex(applicationProperties.getLoginPasswordHash());
         this.cookieProperties = applicationProperties.getCookieProperties();
+        this.sessionDurationMillis = ApplicationProperties.SESSION_DURATION.toMillis();
 
         this.failuresCache = new EnumMap<>(SecurityFailure.class);
         this.failuresCache.put(SecurityFailure.INCORRECT_PASSWORD, new Pair<>(SecurityFailure.INCORRECT_PASSWORD, null));
@@ -107,8 +107,7 @@ public final class SessionService {
             return this.failuresCache.get(SecurityFailure.TOO_MANY_SESSIONS);
         }
 
-        final long sessionDuration = ApplicationProperties.SESSION_DURATION.toMillis();
-        final long sessionExpiration = System.currentTimeMillis() + sessionDuration;
+        final long sessionExpiration = System.currentTimeMillis() + this.sessionDurationMillis;
         final byte[] sessionId = new byte[ApplicationProperties.SESSION_ID_SIZE];
 
         this.randomness.nextBytes(sessionId);
@@ -123,7 +122,7 @@ public final class SessionService {
         exchange.getResponseHeaders().put(
 
             HttpHeader.SET_COOKIE,
-            (ApplicationProperties.SESSION_COOKIE_NAME + session.getSessionId() + this.cookieProperties + (sessionDuration / 1000))
+            (ApplicationProperties.SESSION_COOKIE_NAME + session.getSessionId() + this.cookieProperties + (this.sessionDurationMillis / 1000))
         );
 
         this.sessions.put(session.getSessionId(), session);

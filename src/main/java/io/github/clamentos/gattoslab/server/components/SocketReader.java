@@ -81,9 +81,9 @@ public final class SocketReader {
     }
 
     ///..
-    public void transferTo(final OutputStream outputStream, final int amount) throws IOException {
+    public void transferTo(final OutputStream outputStream, final long amount) throws IOException {
 
-        int remaining = amount;
+        long remaining = amount;
 
         while(remaining > 0) {
 
@@ -157,9 +157,9 @@ public final class SocketReader {
     }
 
     ///..
-    private int dump(final OutputStream outputStream, final int limit) throws IOException {
+    private int dump(final OutputStream outputStream, final long limit) throws IOException {
 
-        final int length = Math.min(this.usableBytes, limit);
+        final int length = (int)Math.min(this.usableBytes, limit);
         outputStream.write(this.buffer, this.position, length);
 
         this.position += length;

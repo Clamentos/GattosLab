@@ -40,7 +40,7 @@ class StaticSiteTests extends ApplicationTests {
         assertEquals(HttpStatus.OK.getCode(), response.statusCode());
         checkHeadersForContent(response);
 
-        final StaticResource resource = (StaticResource)Application.exposeResourceMappingsForTests().getSite(HOST + ":" + SITE_PORT, path);
+        final StaticResource resource = (StaticResource)Application.exposeResourceMappingsForTests().getPublic(HOST + ":" + SITE_PORT, path);
 
         if(resource.getDiskPath() != null) {
 
@@ -88,7 +88,7 @@ class StaticSiteTests extends ApplicationTests {
 
         return Application.exposeResourceMappingsForTests()
 
-            .getSiteResourcesMappings()
+            .getPublicResourcesMappings()
             .get(HOST + ":" + SITE_PORT)
             .entrySet()
             .stream()

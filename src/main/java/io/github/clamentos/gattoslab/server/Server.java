@@ -46,12 +46,12 @@ public abstract class Server implements Closeable {
     @Override
     public void close() throws IOException {
 
-        this.logger.info("Begin shutdown...");
-        this.isClosed.set(true);
+        if(this.isClosed.compareAndSet(false, true)) {
 
-        this.doClose();
-
-        this.logger.info("End shutdown");
+            this.logger.info("Begin shutdown...");
+            this.doClose();
+            this.logger.info("End shutdown");
+        }
     }
 
     ///.
@@ -98,9 +98,12 @@ public abstract class Server implements Closeable {
             final String name = acceptorThread.getName();
 
             this.logger.info("Joining '" + name + "'");
-
             acceptorThread.interrupt();
-            if(!acceptorThread.join(timeout)) this.logger.warning("Timed-out while joining '" + name + "'");
+
+            if(!acceptorThread.join(timeout)) {
+
+                this.logger.warning("Timed-out while joining '" + name + "'");
+            }
         }
     }
 

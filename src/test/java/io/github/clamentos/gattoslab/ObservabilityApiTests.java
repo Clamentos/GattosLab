@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 ///..
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.observability.logging.LoggerRoot;
-import io.github.clamentos.gattoslab.security.components.AuthorizationAction;
 import io.github.clamentos.gattoslab.server.http.handling.components.HttpHeader;
 import io.github.clamentos.gattoslab.server.http.handling.components.HttpMethod;
 import io.github.clamentos.gattoslab.server.http.handling.components.HttpStatus;
@@ -171,11 +170,7 @@ class ObservabilityApiTests extends ApplicationTests {
     ///.
     static Stream<Arguments> authenticatedApiPaths() {
 
-        return Arrays.stream(Api.values())
-
-            .filter(a -> a.getAuthorizationAction() != AuthorizationAction.ALLOW)
-            .map(Arguments::of)
-        ;
+        return Arrays.stream(Api.values()).filter(Api::isAuthenticated).map(Arguments::of);
     }
 
     ///..
@@ -185,7 +180,7 @@ class ObservabilityApiTests extends ApplicationTests {
 
         for(final Api api : Api.values()) {
 
-            if(api.getAuthorizationAction() != AuthorizationAction.ALLOW && api != Api.GET_SESSIONS) {
+            if(api.isAuthenticated() && api != Api.GET_SESSIONS) {
 
                 args.add(Arguments.of(api, null));
                 args.add(Arguments.of(api, ""));

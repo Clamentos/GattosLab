@@ -1,7 +1,7 @@
 package io.github.clamentos.gattoslab.server.http.handling.components.resources;
 
 ///
-import io.github.clamentos.gattoslab.security.components.AuthorizationAction;
+import io.github.clamentos.gattoslab.server.http.handling.components.HttpMethod;
 
 ///..
 import java.util.Arrays;
@@ -22,20 +22,21 @@ import lombok.Getter;
 public enum Api implements Resource {
 
     ///
-    LOGIN("/api/authentication/login", AuthorizationAction.ALLOW),
-    LOGOUT("/api/authentication/logout", AuthorizationAction.ALLOW),
-    GET_SESSIONS("/api/authentication/sessions", AuthorizationAction.REDIRECT),
-    GET_LOGS("/api/observability/logs", AuthorizationAction.REDIRECT),
-    GET_REQUEST_METRICS("/api/observability/request-metrics", AuthorizationAction.REDIRECT),
-    GET_SYSTEM_METRICS("/api/observability/system-metrics", AuthorizationAction.REDIRECT),
-    GET_CRAWL_METRICS("/api/observability/crawl-metrics", AuthorizationAction.REDIRECT);
+    LOGIN(HttpMethod.POST, "/api/authentication/login", false),
+    LOGOUT(HttpMethod.DELETE, "/api/authentication/logout", false),
+    GET_SESSIONS(HttpMethod.GET, "/api/authentication/sessions", true),
+    GET_LOGS(HttpMethod.GET, "/api/observability/logs", true),
+    GET_REQUEST_METRICS(HttpMethod.GET, "/api/observability/request-metrics", true),
+    GET_SYSTEM_METRICS(HttpMethod.GET, "/api/observability/system-metrics", true),
+    GET_CRAWL_METRICS(HttpMethod.GET, "/api/observability/crawl-metrics", true);
 
     ///.
     private static final Map<String, Api> MAPPINGS = Arrays.stream(Api.values()).collect(Collectors.toMap(Api::getPath, Function.identity()));
 
     ///.
+    private final HttpMethod method;
     private final String path;
-    private final AuthorizationAction authorizationAction;
+    private final boolean isAuthenticated;
 
     ///
     public static Api decode(final String value) {

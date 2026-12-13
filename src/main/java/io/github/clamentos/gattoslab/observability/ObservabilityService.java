@@ -2,8 +2,9 @@ package io.github.clamentos.gattoslab.observability;
 
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
+import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.datastructures.Siphon;
-import io.github.clamentos.gattoslab.exceptions.ChartTooBigException;
+import io.github.clamentos.gattoslab.exceptions.EntityTooBigException;
 import io.github.clamentos.gattoslab.observability.database.ObservabilityDatabase;
 import io.github.clamentos.gattoslab.observability.database.ObservabilityDirectory;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
@@ -46,10 +47,14 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 ///
 public final class ObservabilityService implements Closeable {
@@ -185,7 +190,8 @@ public final class ObservabilityService implements Closeable {
             FilterFieldType.STRING
         );
 
-        final Iterator<String> logs = this.observabilityDatabase.readLogs(filter).iterator();
+        final Stream<String> logStream = this.observabilityDatabase.readLogs(filter);
+        final Iterator<String> logs = logStream.iterator();
 
         return writer -> {
 
@@ -194,11 +200,13 @@ public final class ObservabilityService implements Closeable {
                 writer.write(logs.next());
                 writer.write('\n');
             }
+
+            logStream.close();
         };
     }
 
     ///..
-    public ChunkedResponseBodyCallback getRequestMetrics(final HttpExchange exchange) throws ChartTooBigException, IOException, ParseException {
+    public ChunkedResponseBodyCallback getRequestMetrics(final HttpExchange exchange) throws IOException, ParseException {
 
         /*
             filter:
@@ -220,8 +228,11 @@ public final class ObservabilityService implements Closeable {
 
         filter.setStrings(List.of("", "", "", "", ""));
 
-        final List<RequestMetricsEntity> requests = this.observabilityDatabase.readRequests(filter).toList();
+        final Stream<RequestMetricsEntity> requestStream = this.observabilityDatabase.readRequests(filter);
+        final List<RequestMetricsEntity> requests = requestStream.toList();
         final int length = requests.size();
+
+        requestStream.close();
 
         final Map<Long, Map<String, RequestMetricsAggregationEntity>> aggregationMap = new HashMap<>();
         final Set<String> allStatuses = new HashSet<>();
@@ -249,7 +260,7 @@ public final class ObservabilityService implements Closeable {
 
         if(timelineLength > ApplicationProperties.MAX_OBSERVABILITY_CHART_LENGTH) {
 
-            throw new ChartTooBigException("Chart too big, requested: " + timelineLength);
+            throw new EntityTooBigException("Chart too big, requested: " + timelineLength);
         }
 
         final long[] timeline = new long[timelineLength];
@@ -309,7 +320,7 @@ public final class ObservabilityService implements Closeable {
     }
 
     ///..
-    public ChunkedResponseBodyCallback getSystemMetrics(final HttpExchange exchange) throws ChartTooBigException, IOException, ParseException {
+    public ChunkedResponseBodyCallback getSystemMetrics(final HttpExchange exchange) throws IOException, ParseException {
 
         /*
             filter:
@@ -329,9 +340,11 @@ public final class ObservabilityService implements Closeable {
         final long endTimestamp = filter.getEndTime();
         final long bucketSize = filter.getBucketSize();
 
-        final List<SystemMetricsEntity> systemMetrics = this.observabilityDatabase.readSystemMetrics(filter).toList();
+        final Stream<SystemMetricsEntity> systemMetricStream = this.observabilityDatabase.readSystemMetrics(filter);
+        final List<SystemMetricsEntity> systemMetrics = systemMetricStream.toList();
         final int length = systemMetrics.size();
 
+        systemMetricStream.close();
         final Map<Long, SystemMetricsAggregationEntity> aggregationMap = new HashMap<>();
 
         for(int i = 0; i < length; i++) {
@@ -341,11 +354,12 @@ public final class ObservabilityService implements Closeable {
 
             final SystemMetricsAggregationEntity aggregation = aggregationMap.computeIfAbsent(bucket, _ -> new SystemMetricsAggregationEntity());
 
+            aggregation.setSocketsOpened(new LinkedHashMap<>());
+            aggregation.setSocketsClosed(new LinkedHashMap<>());
+
             aggregation.setPlatformThreads(aggregation.getPlatformThreads() + systemMetric.getPlatformThreads());
             aggregation.setClassesLoaded(aggregation.getClassesLoaded() + systemMetric.getClassesLoaded());
             aggregation.setSockets(aggregation.getSockets() + systemMetric.getSockets());
-            aggregation.setSocketsOpened(Math.max(aggregation.getSocketsOpened(), systemMetric.getSocketsOpened()));
-            aggregation.setSocketsClosed(Math.max(aggregation.getSocketsClosed(), systemMetric.getSocketsClosed()));
             aggregation.setConnectedIps(aggregation.getConnectedIps() + systemMetric.getConnectedIps());
             aggregation.setFileReads(aggregation.getFileReads() + systemMetric.getFileReads());
             aggregation.setFileWrites(aggregation.getFileWrites() + systemMetric.getFileWrites());
@@ -361,6 +375,22 @@ public final class ObservabilityService implements Closeable {
             aggregation.setHeapUsed(aggregation.getHeapUsed() + systemMetric.getHeapUsed());
             aggregation.setStorageUsed(aggregation.getStorageUsed() + systemMetric.getStorageUsed());
             aggregation.setRequestMetricsEquilibrium(aggregation.getRequestMetricsEquilibrium() + systemMetric.getRequestMetricsEquilibrium());
+
+            final Map<String, AtomicLong> socketsOpenedMap = aggregation.getSocketsOpened();
+            final Map<String, AtomicLong> socketsClosedMap = aggregation.getSocketsClosed();
+
+            for(final Pair<String, Long> socketsOpened : systemMetric.getSocketsOpened()) {
+
+                final AtomicLong value = socketsOpenedMap.computeIfAbsent(socketsOpened.getA(), _ -> new AtomicLong());
+                value.set(Math.max(value.get(), socketsOpened.getB()));
+            }
+
+            for(final Pair<String, Long> socketsClosed : systemMetric.getSocketsClosed()) {
+
+                final AtomicLong value = socketsClosedMap.computeIfAbsent(socketsClosed.getA(), _ -> new AtomicLong());
+                value.set(Math.max(value.get(), socketsClosed.getB()));
+            }
+
             aggregation.setCount(aggregation.getCount() + 1);
         }
 
@@ -370,7 +400,7 @@ public final class ObservabilityService implements Closeable {
 
         if(timelineLength > ApplicationProperties.MAX_OBSERVABILITY_CHART_LENGTH) {
 
-            throw new ChartTooBigException("Chart too big, requested: " + timelineLength);
+            throw new EntityTooBigException("Chart too big, requested: " + timelineLength);
         }
 
         final long[] timeline = new long[timelineLength];
@@ -382,12 +412,22 @@ public final class ObservabilityService implements Closeable {
             counter += bucketSize;
         }
 
-        final int numProbes = SystemMetricsAggregationEntity.getProbeNames().length;
-        final LineChartEntry[] datasets = new LineChartEntry[numProbes];
+        final String[] probes = SystemMetricsAggregationEntity.getProbeNames();
+        final List<LineChartEntry> datasets = new ArrayList<>(probes.length << 1);
 
-        for(int i = 0; i < numProbes; i++) {
+        for(final String probe : probes) {
 
-            datasets[i] = new LineChartEntry(SystemMetricsAggregationEntity.getProbeNames()[i], timelineLength);
+            datasets.add(new LineChartEntry(probe, timelineLength));
+        }
+
+        for(final Pair<String, Long> interfaceStats : systemMetrics.get(0).getSocketsOpened()) {
+
+            datasets.add(new LineChartEntry("Sockets opened (" + interfaceStats.getA() + ')' , timelineLength));
+        }
+
+        for(final Pair<String, Long> interfaceStats : systemMetrics.get(0).getSocketsClosed()) {
+
+            datasets.add(new LineChartEntry("Sockets closed (" + interfaceStats.getA() + ')' , timelineLength));
         }
 
         for(int i = 0; i < timelineLength; i++) {
@@ -398,42 +438,62 @@ public final class ObservabilityService implements Closeable {
 
                 final long count = aggregation.getCount();
 
-                datasets[0].getData()[i] = Math.ceilDiv(aggregation.getPlatformThreads(), count);
-                datasets[1].getData()[i] = Math.ceilDiv(aggregation.getClassesLoaded(), count);
-                datasets[2].getData()[i] = Math.ceilDiv(aggregation.getSockets(), count);
-                datasets[3].getData()[i] = aggregation.getSocketsOpened();
-                datasets[4].getData()[i] = aggregation.getSocketsClosed();
-                datasets[5].getData()[i] = Math.ceilDiv(aggregation.getConnectedIps(), count);
-                datasets[6].getData()[i] = aggregation.getFileReads();
-                datasets[7].getData()[i] = aggregation.getFileWrites();
-                datasets[8].getData()[i] = aggregation.getSocketReads();
-                datasets[9].getData()[i] = aggregation.getSocketWrites();
-                datasets[10].getData()[i] = aggregation.getGcCounts();
-                datasets[11].getData()[i] = aggregation.getGcPauseMilliseconds();
-                datasets[12].getData()[i] = Math.ceilDiv(aggregation.getCpuLoadJvmUser(), count);
-                datasets[13].getData()[i] = Math.ceilDiv(aggregation.getCpuLoadJvmSystem(), count);
-                datasets[14].getData()[i] = Math.ceilDiv(aggregation.getCpuLoadMachineTotal(), count);
-                datasets[15].getData()[i] = Math.ceilDiv(aggregation.getSystemMemoryUsed(), count);
-                datasets[16].getData()[i] = Math.ceilDiv(aggregation.getMetaSpaceUsed(), count);
-                datasets[17].getData()[i] = Math.ceilDiv(aggregation.getHeapUsed(), count);
-                datasets[18].getData()[i] = Math.ceilDiv(aggregation.getStorageUsed(), count);
-                datasets[19].getData()[i] = aggregation.getRequestMetricsEquilibrium();
+                datasets.get(0).getData()[i] = Math.ceilDiv(aggregation.getPlatformThreads(), count);
+                datasets.get(1).getData()[i] = Math.ceilDiv(aggregation.getClassesLoaded(), count);
+                datasets.get(2).getData()[i] = Math.ceilDiv(aggregation.getConnectedIps(), count);
+                datasets.get(3).getData()[i] = aggregation.getFileReads();
+                datasets.get(4).getData()[i] = aggregation.getFileWrites();
+                datasets.get(5).getData()[i] = aggregation.getSocketReads();
+                datasets.get(6).getData()[i] = aggregation.getSocketWrites();
+                datasets.get(7).getData()[i] = aggregation.getGcCounts();
+                datasets.get(8).getData()[i] = aggregation.getGcPauseMilliseconds();
+                datasets.get(9).getData()[i] = Math.ceilDiv(aggregation.getCpuLoadJvmUser(), count);
+                datasets.get(10).getData()[i] = Math.ceilDiv(aggregation.getCpuLoadJvmSystem(), count);
+                datasets.get(11).getData()[i] = Math.ceilDiv(aggregation.getCpuLoadMachineTotal(), count);
+                datasets.get(12).getData()[i] = Math.ceilDiv(aggregation.getSystemMemoryUsed(), count);
+                datasets.get(13).getData()[i] = Math.ceilDiv(aggregation.getMetaSpaceUsed(), count);
+                datasets.get(14).getData()[i] = Math.ceilDiv(aggregation.getHeapUsed(), count);
+                datasets.get(15).getData()[i] = Math.ceilDiv(aggregation.getStorageUsed(), count);
+                datasets.get(16).getData()[i] = aggregation.getRequestMetricsEquilibrium();
+                datasets.get(17).getData()[i] = Math.ceilDiv(aggregation.getSockets(), count);
+
+                int j = 18;
+
+                for(final Entry<String, AtomicLong> socketsOpened : aggregation.getSocketsOpened().entrySet()) {
+
+                    datasets.get(j++).getData()[i] = Math.ceilDiv(socketsOpened.getValue().get(), count);
+                }
+
+                for(final Entry<String, AtomicLong> socketsClosed : aggregation.getSocketsClosed().entrySet()) {
+
+                    datasets.get(j++).getData()[i] = Math.ceilDiv(socketsClosed.getValue().get(), count);
+                }
             }
         }
 
         final String[] chartNames = SystemMetricsAggregationEntity.getChartKeys();
         final LineChartEntity[] charts = new LineChartEntity[chartNames.length];
 
-        charts[0] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[0]});
-        charts[1] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[1]});
-        charts[2] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[2], datasets[3], datasets[4]});
-        charts[3] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[5]});
-        charts[4] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[6], datasets[7], datasets[8], datasets[9]});
-        charts[5] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[10], datasets[11]});
-        charts[6] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[12], datasets[13], datasets[14]});
-        charts[7] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[15], datasets[16], datasets[17]});
-        charts[8] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[18]});
-        charts[9] = new LineChartEntity(timeline, new LineChartEntry[]{datasets[19]});
+        final int socketsChartEntriesSize = datasets.size() - 17;
+        final LineChartEntry[] socketsChartEntries = new LineChartEntry[socketsChartEntriesSize];
+
+        charts[0] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(0)});
+        charts[1] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(1)});
+        charts[2] = new LineChartEntity(timeline, socketsChartEntries);
+        charts[3] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(2)});
+        charts[4] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(3), datasets.get(4), datasets.get(5), datasets.get(6)});
+        charts[5] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(7), datasets.get(8)});
+        charts[6] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(9), datasets.get(10), datasets.get(11)});
+        charts[7] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(12), datasets.get(13), datasets.get(14)});
+        charts[8] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(15)});
+        charts[9] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(16)});
+
+        socketsChartEntries[0] = datasets.get(17);
+
+        for(int i = 1; i < socketsChartEntriesSize; i++) {
+
+            socketsChartEntries[i] = datasets.get(i + 17);
+        }
 
         return writer -> {
 
@@ -478,8 +538,11 @@ public final class ObservabilityService implements Closeable {
             FilterFieldType.STRING
         );
 
-        final List<RequestMetricsEntity> requests = this.observabilityDatabase.readRequests(filter).toList();
+        final Stream<RequestMetricsEntity> requestStream = this.observabilityDatabase.readRequests(filter);
+        final List<RequestMetricsEntity> requests = requestStream.toList();
         final int length = requests.size();
+
+        requestStream.close();
 
         final Map<String, CrawlAggregationEntity> crawlAggregation = new HashMap<>();
         final Map<String, UserAgentAggregationEntity> userAgentAggregation = new HashMap<>();
@@ -743,8 +806,11 @@ public final class ObservabilityService implements Closeable {
 
         try {
 
-            final List<RequestMetricsEntity> requests = observabilityDatabase.readRequests(searchFilter).toList();
+            final Stream<RequestMetricsEntity> requestStream = this.observabilityDatabase.readRequests(searchFilter);
+            final List<RequestMetricsEntity> requests = requestStream.toList();
             final int length = requests.size();
+
+            requestStream.close();
 
             for(int i = 0; i < length; i++) {
 

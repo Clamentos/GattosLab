@@ -73,6 +73,8 @@ function renderLineChart(chartList, hook, title, chartData) {
         [palette[i], palette[j]] = [palette[j], palette[i]];
     }
 
+    const now = Date.now();
+
     chartList.push(new Chart(document.getElementById(hook), {
 
         type: "line",
@@ -82,9 +84,15 @@ function renderLineChart(chartList, hook, title, chartData) {
             labels: chartData.labels.map(e => formatDate(new Date(e))),
 
             datasets: chartData.datasets.map((dataset, i) => ({
+
                 ...dataset,
                 borderColor: palette[i % palette.length],
-                backgroundColor: palette[i % palette.length]
+                backgroundColor: palette[i % palette.length],
+
+                segment: {
+
+                    borderDash: ctx => chartData.labels[ctx.p0DataIndex] > now ? [10, 10] : []
+                }
             }))
         },
 

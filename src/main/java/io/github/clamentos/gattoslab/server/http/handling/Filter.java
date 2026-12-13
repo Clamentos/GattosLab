@@ -8,9 +8,7 @@ import io.github.clamentos.gattoslab.observability.ObservabilityService;
 import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
 import io.github.clamentos.gattoslab.scheduling.BatchScheduler;
 import io.github.clamentos.gattoslab.security.SessionService;
-import io.github.clamentos.gattoslab.security.components.AuthorizationAction;
 import io.github.clamentos.gattoslab.security.components.SecurityFailure;
-import io.github.clamentos.gattoslab.server.http.handling.components.HandlingMode;
 import io.github.clamentos.gattoslab.server.http.handling.components.HttpExchange;
 import io.github.clamentos.gattoslab.server.http.handling.components.HttpHeader;
 import io.github.clamentos.gattoslab.server.http.handling.components.HttpMethod;
@@ -29,8 +27,6 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 ///
 public final class Filter extends Responder {
@@ -54,7 +50,6 @@ public final class Filter extends Responder {
     private final Map<InetAddress, RateLimitEntry> rateLimitTracker;
 
     ///..
-    private final Map<String, HttpProxy> privateHttpProxies;
     private final Map<String, Map<HttpHeader, String>> corsHeaders;
 
     ///..
@@ -82,16 +77,10 @@ public final class Filter extends Responder {
         this.illegalPathContains = applicationProperties.getIllegalPathContains().stream().toArray(String[]::new);
         this.rateLimitTracker = new ConcurrentHashMap<>();
 
-        this.privateHttpProxies = applicationProperties.getHttpPrivateProxyServers()
-
-            .stream()
-            .collect(Collectors.toMap(HttpProxy::getDomain, Function.identity()))
-        ;
-
         this.corsHeaders = new HashMap<>();
 
-        this.populateCorsHeaders(applicationProperties.getSiteAllowedOrigins());
-        this.populateCorsHeaders(applicationProperties.getDashboardAllowedOrigins());
+        this.populateCorsHeaders(applicationProperties.getPublicAllowedOrigins());
+        this.populateCorsHeaders(applicationProperties.getPrivateAllowedOrigins());
 
         this.rateLimitAmount = applicationProperties.getRateLimitAmount();
 
@@ -104,7 +93,7 @@ public final class Filter extends Responder {
     }
 
     ///
-    public boolean filter(final HttpExchange exchange, final HandlingMode handlingMode) {
+    public boolean filter(final HttpExchange exchange, final boolean isPrivate) {
 
         if(!this.doRateLimitFilter(exchange)) return false;
         final String uri = exchange.getUri();
@@ -118,14 +107,37 @@ public final class Filter extends Responder {
             }
         }
 
-        switch(handlingMode) {
+        final String host = exchange.getRequestHeaders().get(HttpHeader.HOST);
 
-            case PUBLIC: return this.filterForPublic(exchange);
-            case DASHBOARD: return this.filterForDashboard(exchange);
-            case PRIVATE_PROXY: return this.filterForPrivateProxy(exchange);
+        final Pair<HttpProxy, Void> domainInformation = isPrivate ?
+
+            this.resourceMappings.getPrivateDomainInformation(host) :
+            this.resourceMappings.getPublicDomainInformation(host)
+        ;
+
+        if(domainInformation == null) {
+
+            this.respondBadHost(exchange);
+            return false;
         }
 
-        return false;
+        final HttpProxy proxy = domainInformation.getA();
+
+        exchange.setProxy(proxy);
+        exchange.setDomain(host);
+
+        if(proxy != null) {
+
+            if(proxy.isAuthenticated()) return this.doAuth(exchange);
+            else return true;
+        }
+
+        final Resource resource = isPrivate ? this.resourceMappings.getPrivate(host, uri) : this.resourceMappings.getPublic(host, uri);
+
+        if(!this.checkFound(exchange, resource)) return false;
+        if(isPrivate && resource.isAuthenticated()) return this.doAuth(exchange);
+
+        return true;
     }
 
     ///.
@@ -154,61 +166,6 @@ public final class Filter extends Responder {
             return false;
         }
 
-        return true;
-    }
-
-    ///..
-    private boolean filterForPublic(final HttpExchange exchange) {
-
-        final String domain = exchange.getRequestHeaders().get(HttpHeader.HOST);
-        final Pair<HttpProxy, Void> domainInformation = this.resourceMappings.getPublicDomainInformation(domain);
-
-        if(domainInformation == null) {
-
-            this.respondBadHost(exchange);
-            return false;
-        }
-
-        final String uri = exchange.getUri();
-        final HttpProxy proxy = domainInformation.getA();
-
-        exchange.setProxy(proxy);
-        exchange.setDomain(domain);
-
-        if(proxy != null) return true;
-        return this.checkFound(exchange, this.resourceMappings.getSite(domain, uri));
-    }
-
-    ///..
-    private boolean filterForDashboard(final HttpExchange exchange) {
-
-        final Resource resource = this.resourceMappings.getDashboard(exchange.getUri());
-        final String domain = exchange.getRequestHeaders().get(HttpHeader.HOST);
-
-        exchange.setDomain(domain);
-
-        if(!this.checkFound(exchange, resource)) return false;
-        if(resource.getAuthorizationAction() != AuthorizationAction.ALLOW) return this.doAuth(exchange);
-
-        return true;
-    }
-
-    ///..
-    private boolean filterForPrivateProxy(final HttpExchange exchange) {
-
-        final String domain = exchange.getRequestHeaders().get(HttpHeader.HOST);
-        final HttpProxy proxy = this.privateHttpProxies.get(domain);
-
-        if(proxy == null) {
-
-            this.respondBadHost(exchange);
-            return false;
-        }
-
-        exchange.setProxy(proxy);
-        exchange.setDomain(domain);
-
-        if(proxy.isAuthenticated()) return this.doAuth(exchange);
         return true;
     }
 

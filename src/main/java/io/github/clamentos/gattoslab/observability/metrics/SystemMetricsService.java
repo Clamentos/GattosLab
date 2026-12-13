@@ -1,7 +1,8 @@
 package io.github.clamentos.gattoslab.observability.metrics;
 
-import io.github.clamentos.gattoslab.datastructures.Pair;
 ///
+import io.github.clamentos.gattoslab.datastructures.FastAtomicCounter;
+import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.observability.metrics.entities.SystemMetricsEntity;
 import io.github.clamentos.gattoslab.server.components.connection.ConnectionsTracker;
@@ -20,6 +21,7 @@ import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map.Entry;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
@@ -151,11 +153,20 @@ public final class SystemMetricsService implements Closeable {
                 this.logger.error("Could not get filesystem usage", exc);
             }
 
-            final List<Pair<Integer, Integer>> connectionOpenedEventCounters = new ArrayList<>();
-            final List<Pair<Integer, Integer>> connectionClosedEventCounters = new ArrayList<>();
+            final List<Pair<String, Long>> connectionOpenedEventCounters = new ArrayList<>();
+            final List<Pair<String, Long>> connectionClosedEventCounters = new ArrayList<>();
 
-            this.connectionsTracker.getConnectionOpenedEventCounters();
-            this.connectionsTracker.getConnectionClosedEventCounters();
+            for(final Entry<Pair<String, Integer>, FastAtomicCounter> entry : this.connectionsTracker.getConnectionOpenedEventCounters().entrySet()) {
+
+                final Pair<String, Integer> address = entry.getKey();
+                connectionOpenedEventCounters.add(new Pair<>(address.getA() + ':' + address.getB(), entry.getValue().get()));
+            }
+
+            for(final Entry<Pair<String, Integer>, FastAtomicCounter> entry : this.connectionsTracker.getConnectionClosedEventCounters().entrySet()) {
+
+                final Pair<String, Integer> address = entry.getKey();
+                connectionClosedEventCounters.add(new Pair<>(address.getA() + ':' + address.getB(), entry.getValue().get()));
+            }
 
             return new SystemMetricsEntity(
 
@@ -178,8 +189,8 @@ public final class SystemMetricsService implements Closeable {
                 this.memoryMXBean.getHeapMemoryUsage().getUsed(),
                 storageUsed,
                 this.requestMetricsEquilibrium.get(),
-                this.connectionsTracker.getConnectionOpenedEventCounters(),
-                this.connectionsTracker.getConnectionClosedEventCounters()
+                connectionOpenedEventCounters,
+                connectionClosedEventCounters
             );
         }
 
