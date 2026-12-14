@@ -4,7 +4,6 @@ package io.github.clamentos.gattoslab.server.components.connection;
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.configuration.components.HttpProxy;
 import io.github.clamentos.gattoslab.configuration.components.RawProxy;
-import io.github.clamentos.gattoslab.datastructures.BufferPool;
 import io.github.clamentos.gattoslab.datastructures.FastAtomicCounter;
 import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.exceptions.MalformedExchangeException;
@@ -25,8 +24,10 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -62,7 +63,7 @@ public final class ConnectionsTracker implements Closeable {
     private final Map<Pair<String, Integer>, FastAtomicCounter> connectionClosedEventCounters;
 
     ///..
-    private final Map<BufferType, BufferPool> bufferPools;
+    private final Map<BufferType, Queue<byte[]>> bufferPools;
 
     ///..
     private final AtomicBoolean isClosed;
@@ -94,11 +95,11 @@ public final class ConnectionsTracker implements Closeable {
 
         this.bufferPools = new EnumMap<>(BufferType.class);
 
-        this.bufferPools.put(BufferType.HTTP_INPUT, new BufferPool(ApplicationProperties.HTTP_SERVER_INPUT_BUFFER_SIZE));
-        this.bufferPools.put(BufferType.HTTP_OUTPUT, new BufferPool(ApplicationProperties.HTTP_SERVER_OUTPUT_BUFFER_SIZE));
-        this.bufferPools.put(BufferType.HTTP_PROXY_INPUT, new BufferPool(ApplicationProperties.HTTP_PROXY_INPUT_BUFFER_SIZE));
-        this.bufferPools.put(BufferType.HTTP_PROXY_OUTPUT, new BufferPool(ApplicationProperties.HTTP_PROXY_OUTPUT_BUFFER_SIZE));
-        this.bufferPools.put(BufferType.TCP_PROXY, new BufferPool(ApplicationProperties.TCP_PROXY_IO_BUFFERS_SIZE));
+        this.bufferPools.put(BufferType.HTTP_INPUT, new ConcurrentLinkedQueue<>());
+        this.bufferPools.put(BufferType.HTTP_OUTPUT, new ConcurrentLinkedQueue<>());
+        this.bufferPools.put(BufferType.HTTP_PROXY_INPUT, new ConcurrentLinkedQueue<>());
+        this.bufferPools.put(BufferType.HTTP_PROXY_OUTPUT, new ConcurrentLinkedQueue<>());
+        this.bufferPools.put(BufferType.TCP_PROXY, new ConcurrentLinkedQueue<>());
 
         this.isClosed = new AtomicBoolean();
 
@@ -119,7 +120,7 @@ public final class ConnectionsTracker implements Closeable {
 
         if(currentConnectionCount >= ApplicationProperties.MAX_CLIENT_SOCKETS) {
 
-            this.closeConnection(client);
+            this.closeCloseable(client);
             return null;
         }
 
@@ -134,7 +135,7 @@ public final class ConnectionsTracker implements Closeable {
         if(currentIpConnectionCount >= ApplicationProperties.MAX_SOCKETS_PER_CLIENT_IP) {
 
             this.connectionCounter.decrementAndGet();
-            this.closeConnection(client);
+            this.closeCloseable(client);
 
             return null;
         }
@@ -148,9 +149,9 @@ public final class ConnectionsTracker implements Closeable {
     }
 
     ///..
-    public void removeConnection(final Connection connection) {
+    public void closeConnection(final Connection connection) {
 
-        this.closeConnection(connection);
+        this.closeCloseable(connection);
 
         if(this.connections.remove(Thread.currentThread()) != null) {
 
@@ -158,7 +159,7 @@ public final class ConnectionsTracker implements Closeable {
             this.connectionClosedEventCounters.get(connection.getListeningAddress()).increment();
         }
 
-        final InetAddress clientAddress = ((InetSocketAddress)connection.getSocket().getRemoteSocketAddress()).getAddress();
+        final InetAddress clientAddress = connection.getRemoteAddress();
         final AtomicInteger socketsPerIpCounter = this.connectionsPerIp.get(clientAddress);
 
         if(socketsPerIpCounter != null && socketsPerIpCounter.decrementAndGet() == 0) {
@@ -178,20 +179,27 @@ public final class ConnectionsTracker implements Closeable {
 
         this.releaseBuffer(BufferType.HTTP_PROXY_INPUT, proxyConnection.getReader().getBuffer());
         this.releaseBuffer(BufferType.HTTP_PROXY_OUTPUT, proxyConnection.getWriter().getBuffer());
-
-        this.closeConnection(proxyConnection);
+        this.closeCloseable(proxyConnection);
     }
 
     ///..
     public byte[] aquireBuffer(final BufferType bufferType) {
 
-        return this.bufferPools.get(bufferType).aquire();
+        final Queue<byte[]> pool = this.bufferPools.get(bufferType);
+        byte[] buffer = pool.poll();
+
+        if(buffer != null) return buffer;
+
+        buffer = new byte[bufferType.getBufferSize()];
+        pool.add(buffer);
+
+        return buffer;
     }
 
     ///..
     public void releaseBuffer(final BufferType bufferType, final byte[] buffer) {
 
-        this.bufferPools.get(bufferType).release(buffer);
+        this.bufferPools.get(bufferType).add(buffer);
     }
 
     ///..
@@ -224,23 +232,6 @@ public final class ConnectionsTracker implements Closeable {
     }
 
     ///..
-    public void closeConnection(final Closeable connection) {
-
-        if(connection != null) {
-
-            try {
-
-                connection.close();
-            }
-
-            catch(final IOException exc) {
-
-                this.logException(exc);
-            }
-        }
-    }
-
-    ///..
     public void reset() {
 
         if(this.isClosed.compareAndSet(false, true)) {
@@ -268,6 +259,20 @@ public final class ConnectionsTracker implements Closeable {
     }
 
     ///.
+    private void closeCloseable(final Closeable connection) {
+
+        try {
+
+            connection.close();
+        }
+
+        catch(final IOException exc) {
+
+            this.logException(exc);
+        }
+    }
+
+    ///..
     private void doClose() {
 
         final Thread sweeper = this.sweeperReference.get();
@@ -303,7 +308,7 @@ public final class ConnectionsTracker implements Closeable {
 
         for(final Connection connection : this.connections.values()) {
 
-            this.closeConnection(connection);
+            this.closeCloseable(connection);
         }
     }
 
@@ -330,7 +335,7 @@ public final class ConnectionsTracker implements Closeable {
 
         if(connection.getAge() == 0) {
 
-            this.removeConnection(connection);
+            this.closeConnection(connection);
             return true;
         }
 
@@ -355,7 +360,7 @@ public final class ConnectionsTracker implements Closeable {
 
             if(ioBufferPoolAge >= ioBufferPoolDurationMillis) {
 
-                for(final BufferPool bufferPool : this.bufferPools.values()) {
+                for(final Queue<byte[]> bufferPool : this.bufferPools.values()) {
 
                     bufferPool.clear();
                 }

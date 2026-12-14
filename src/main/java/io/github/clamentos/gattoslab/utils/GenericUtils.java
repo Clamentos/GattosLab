@@ -40,7 +40,6 @@ public final class GenericUtils {
 
     ///..
     public static final ZoneId DEFAULT_ZONE_ID = ZoneId.systemDefault();
-    public static final OfVirtual OF_VIRTUAL = Thread.ofVirtual();
 
     ///..
     public static final byte[][] IPV4_LOOKUP_TABLE = new byte[256][];
@@ -63,9 +62,10 @@ public final class GenericUtils {
     ).getBytes(StandardCharsets.ISO_8859_1);
 
     ///..
-    public static final byte[] HEX_DIGITS = new byte[]{'0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F'};
+    public static final byte[] HEX_DIGITS = {'0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F'};
 
     ///..
+    private static final OfVirtual OF_VIRTUAL = Thread.ofVirtual();
     private static final String[] DATA_SIZE_UNITS = {"KiB", "MiB"};
 
     ///
@@ -105,7 +105,7 @@ public final class GenericUtils {
 
             exchange.getClientRemoteAddress().toString() +
             ApplicationProperties.FINGERPRINT_SEPARATOR +
-            exchange.getDomain() +
+            normalizedForObservability(exchange.getDomain()) +
             ApplicationProperties.FINGERPRINT_SEPARATOR +
             normalizedForObservability(exchange.getRequestHeaders().get(HttpHeader.USER_AGENT))
         ;
@@ -114,46 +114,38 @@ public final class GenericUtils {
     ///..
     public static void stream(final InetAddress address, final StreamWriter writer) throws IOException {
 
-        if(address != null) {
+        final byte[] bytes = address.getAddress();
 
-            final byte[] bytes = address.getAddress();
+        if(address instanceof Inet4Address) {
 
-            if(address instanceof Inet4Address) {
-
-                writer.write(IPV4_LOOKUP_TABLE[bytes[0] & 0x00_00_00_FF]); writer.write('.');
-                writer.write(IPV4_LOOKUP_TABLE[bytes[1] & 0x00_00_00_FF]); writer.write('.');
-                writer.write(IPV4_LOOKUP_TABLE[bytes[2] & 0x00_00_00_FF]); writer.write('.');
-                writer.write(IPV4_LOOKUP_TABLE[bytes[3] & 0x00_00_00_FF]);
-            }
-
-            else {
-
-                for(int i = 0; i < bytes.length; i += 2) {
-
-                    final int segment = ((bytes[i] & 0x00_00_00_FF) << 8) * (bytes[i + 1] & 0x00_00_00_FF);
-
-                    writer.write(IPV6_LOOKUP_TABLE[segment]);
-                    if(i + 2 < bytes.length) writer.write(':');
-                }
-            }
+            writer.write(IPV4_LOOKUP_TABLE[bytes[0] & 0xFF]); writer.write('.');
+            writer.write(IPV4_LOOKUP_TABLE[bytes[1] & 0xFF]); writer.write('.');
+            writer.write(IPV4_LOOKUP_TABLE[bytes[2] & 0xFF]); writer.write('.');
+            writer.write(IPV4_LOOKUP_TABLE[bytes[3] & 0xFF]);
         }
 
         else {
 
-            writer.write(NULL_STRING_BYTES);
+            for(int i = 0; i < bytes.length; i += 2) {
+
+                final int segment = ((bytes[i] & 0xFF) << 8) * (bytes[i + 1] & 0xFF);
+
+                writer.write(IPV6_LOOKUP_TABLE[segment]);
+                if(i + 2 < bytes.length) writer.write(':');
+            }
         }
     }
 
     ///..
-    public static boolean silentSleep(final long millis) {
+    public static void silentSleep(final long millis) {
 
-        return silentSleepInternal(millis, 0);
+        silentSleepInternal(millis, 0);
     }
 
     ///..
-    public static boolean silentSleepNanos(final int nanos) {
+    public static void silentSleepNanos(final int nanos) {
 
-        return silentSleepInternal(0, nanos);
+        silentSleepInternal(0, nanos);
     }
 
     ///..
@@ -233,7 +225,7 @@ public final class GenericUtils {
         if(bytes < 1024) return bytes + " B";
 
         final int length = DATA_SIZE_UNITS.length - 1;
-        double value = bytes;
+        double value = (double)bytes;
         int unit = -1;
 
         while(value >= 1024 && unit < length) {
@@ -282,7 +274,7 @@ public final class GenericUtils {
     ///..
     public static String[] splitHeader(final CharSequence rawHeader) throws MalformedExchangeException {
 
-        final String[] header = new String[]{null, ""};
+        final String[] header = {null, ""};
         final int length = rawHeader.length();
         final MutableString mutableString = new MutableString(length);
 
@@ -353,18 +345,16 @@ public final class GenericUtils {
     }
 
     ///.
-    private static boolean silentSleepInternal(final long millis, final int nanos) {
+    private static void silentSleepInternal(final long millis, final int nanos) {
 
         try {
 
             Thread.sleep(millis, nanos);
-            return true;
         }
 
         catch(final InterruptedException _) {
 
             Thread.currentThread().interrupt();
-            return false;
         }
     }
 

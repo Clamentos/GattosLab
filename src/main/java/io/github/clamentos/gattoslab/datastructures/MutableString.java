@@ -17,16 +17,16 @@ public final class MutableString implements CharSequence {
 
             if(
                 (i >= 0x41 && i <= 0x5A) ||
-                ((i & 0x00_00_00_FF) >= 0xC0 && (i & 0x00_00_00_FF) <= 0xD6) ||
-                ((i & 0x00_00_00_FF) >= 0xD8 && (i & 0x00_00_00_FF) <= 0xDE)
+                ((i & 0xFF) >= 0xC0 && (i & 0xFF) <= 0xD6) ||
+                ((i & 0xFF) >= 0xD8 && (i & 0xFF) <= 0xDE)
             ) {
 
-                ISO_8859_1_LOWERCASE_LUT[i] = (byte)(i + 0x00_00_00_20);
+                ISO_8859_1_LOWERCASE_LUT[i] = (byte)(i + 0x20);
             }
 
             else {
 
-                ISO_8859_1_LOWERCASE_LUT[i] = (byte)(i & 0x00_00_00_FF);
+                ISO_8859_1_LOWERCASE_LUT[i] = (byte)(i & 0xFF);
             }
         }
     }
@@ -95,9 +95,9 @@ public final class MutableString implements CharSequence {
     }
 
     ///..
-    public void deleteLastCharsUnsafe(final int amount) {
+    public void deleteLastCharUnsafe() {
 
-        this.index -= amount;
+        this.index--;
     }
 
     ///..
@@ -128,7 +128,7 @@ public final class MutableString implements CharSequence {
     @Override
     public char charAt(final int index) {
 
-        return (char)(this.characters[index] & 0x00_00_00_FF);
+        return (char)(this.characters[index] & 0xFF);
     }
 
     ///..

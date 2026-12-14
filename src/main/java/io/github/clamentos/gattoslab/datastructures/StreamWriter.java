@@ -29,13 +29,7 @@ public final class StreamWriter extends OutputStream {
     ///
     public StreamWriter(final OutputStream outputStream, final int bufferSize) {
 
-        this.buffer = new byte[bufferSize];
-        this.outputStream = outputStream;
-
-        this.bufferEnd = bufferSize;
-        this.position = 0;
-        this.positionStart = 0;
-        this.isHttpChunkedMode = false;
+        this(outputStream, new byte[bufferSize]);
     }
 
     ///..
@@ -44,17 +38,11 @@ public final class StreamWriter extends OutputStream {
         this.buffer = buffer;
         this.outputStream = outputStream;
 
-        this.bufferEnd = buffer.length;
-        this.position = 0;
-        this.positionStart = 0;
-        this.isHttpChunkedMode = false;
+        this.resetArguments();
     }
 
     ///
     public void startChunked() throws IOException {
-
-        if(this.isHttpChunkedMode) throw new IOException("HTTP chunked mode already active");
-        if(this.bufferEnd < 6) throw new IOException("Buffer size must be at least 6 to support HTTP chunked mode");
 
         this.flush();
 
@@ -79,14 +67,15 @@ public final class StreamWriter extends OutputStream {
         if(this.position > this.positionStart) {
 
             final byte[] sizeChunk = this.sizeChunk(this.position - this.positionStart);
-            final int amountOfPadding = this.positionStart - sizeChunk.length;
+            final int sizeChunkLength = sizeChunk.length;
+            final int amountOfPadding = this.positionStart - sizeChunkLength;
 
             for(int i = 0; i < amountOfPadding; i++) {
 
                 this.buffer[i] = '0';
             }
 
-            for(int i = 0; i < sizeChunk.length; i++) {
+            for(int i = 0; i < sizeChunkLength; i++) {
 
                 this.buffer[i + amountOfPadding] = sizeChunk[i];
             }
@@ -99,11 +88,7 @@ public final class StreamWriter extends OutputStream {
 
         this.outputStream.write(GenericUtils.HTTP_END_CHUNK);
         this.outputStream.flush();
-
-        this.isHttpChunkedMode = false;
-        this.bufferEnd = this.buffer.length;
-        this.positionStart = 0;
-        this.position = 0;
+        this.resetArguments();
     }
 
     ///..
@@ -175,7 +160,7 @@ public final class StreamWriter extends OutputStream {
     public void write(final int data) throws IOException {
 
         if(this.position >= this.bufferEnd) this.flush();
-        this.buffer[this.position++] = (byte)(data & 0x00_00_00_FF);
+        this.buffer[this.position++] = (byte)(data & 0xFF);
     }
 
     ///..
@@ -216,6 +201,15 @@ public final class StreamWriter extends OutputStream {
     }
 
     ///.
+    private void resetArguments() {
+
+        this.bufferEnd = buffer.length;
+        this.position = 0;
+        this.positionStart = 0;
+        this.isHttpChunkedMode = false;
+    }
+
+    ///..
     private byte[] sizeChunk(final int value) {
 
         final int mag = (Integer.SIZE - Integer.numberOfLeadingZeros(value) + 3) >> 2;
@@ -227,7 +221,7 @@ public final class StreamWriter extends OutputStream {
 
         do {
 
-            buf[--charPos] = GenericUtils.HEX_DIGITS[val & 0x00_00_00_0F];
+            buf[--charPos] = GenericUtils.HEX_DIGITS[val & 0x0F];
             val >>>= 4;
 
         } while(charPos > 0);

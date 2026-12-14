@@ -75,7 +75,7 @@ public enum HttpStatus {
     ///
     public boolean isSuccessfull() {
 
-        return (this.code >= 200 && this.code <= 299) || this.code == 303 || this.code == 999;
+        return (this.code >= 100 && this.code <= 399) || this.code == 999;
     }
 
     ///

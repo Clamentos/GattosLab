@@ -144,20 +144,18 @@ public final class ObservabilityDatabase {
         .map(line -> {
 
             final List<String> entityComponents = GenericUtils.fastSplit(line, ApplicationProperties.FIELD_SEPARATOR);
-            final List<Pair<String, Long>> connectionOpenedEventCounters = new ArrayList<>();
-            final List<Pair<String, Long>> connectionClosedEventCounters = new ArrayList<>();
 
-            for(final String split : GenericUtils.fastSplit(entityComponents.get(19), ApplicationProperties.ARRAY_SEPARATOR)) {
+            final List<Pair<String, Long>> connectionOpenedEventCounters = this.parseConnectionCounters(GenericUtils.fastSplit(
 
-                final List<String> keyValue = GenericUtils.fastSplit(split, ApplicationProperties.KEY_VALUE_SEPARATOR);
-                connectionOpenedEventCounters.add(new Pair<>(keyValue.get(0), Long.parseLong(keyValue.get(1))));
-            }
+                entityComponents.get(19),
+                ApplicationProperties.ARRAY_SEPARATOR
+            ));
 
-            for(final String split : GenericUtils.fastSplit(entityComponents.get(20), ApplicationProperties.ARRAY_SEPARATOR)) {
+            final List<Pair<String, Long>> connectionClosedEventCounters = this.parseConnectionCounters(GenericUtils.fastSplit(
 
-                final List<String> keyValue = GenericUtils.fastSplit(split, ApplicationProperties.KEY_VALUE_SEPARATOR);
-                connectionClosedEventCounters.add(new Pair<>(keyValue.get(0), Long.parseLong(keyValue.get(1))));
-            }
+                entityComponents.get(20),
+                ApplicationProperties.ARRAY_SEPARATOR
+            ));
 
             return new SystemMetricsEntity(
 
@@ -244,6 +242,20 @@ public final class ObservabilityDatabase {
             return pathString.compareTo(fileStart) >= 0 && pathString.compareTo(fileEnd) <= 0;
         })
         .sorted();
+    }
+
+    ///..
+    private List<Pair<String, Long>> parseConnectionCounters(final List<String> splits) {
+
+        final List<Pair<String, Long>> counters = new ArrayList<>();
+
+        for(final String split : splits) {
+
+            final List<String> keyValue = GenericUtils.fastSplit(split, ApplicationProperties.KEY_VALUE_SEPARATOR);
+            counters.add(new Pair<>(keyValue.get(0), Long.parseLong(keyValue.get(1))));
+        }
+
+        return counters;
     }
 
     ///

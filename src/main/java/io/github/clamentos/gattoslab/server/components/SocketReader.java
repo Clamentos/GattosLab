@@ -3,6 +3,7 @@ package io.github.clamentos.gattoslab.server.components;
 ///
 import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
+import io.github.clamentos.gattoslab.exceptions.MalformedExchangeException;
 import io.github.clamentos.gattoslab.exceptions.TransferTooBigException;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
@@ -71,7 +72,7 @@ public final class SocketReader {
 
                 else if(currentByte == '\n' && crFound) {
 
-                    mutableString.deleteLastCharsUnsafe(1);
+                    mutableString.deleteLastCharUnsafe();
                     return;
                 }
 
@@ -106,15 +107,8 @@ public final class SocketReader {
             writer.write(lineBuffer);
             writer.write(GenericUtils.NEW_LINE_BYTES);
 
-            final char firstChar = lineBuffer.charAt(0);
-
-            if(!Character.isDigit(firstChar) && (firstChar < 65 || firstChar > 70) && (firstChar < 97 || firstChar > 102)) {
-
-                throw new IOException("Illegal chunk size");
-            }
-
             final long chunkSize = this.parseChunkSize(lineBuffer);
-            if(chunkSize > Integer.MAX_VALUE) throw new IOException("Chunk too big");
+            if(chunkSize > Integer.MAX_VALUE) throw new TransferTooBigException("Chunk too big");
 
             if(chunkSize == 0) {
 
@@ -153,7 +147,7 @@ public final class SocketReader {
         this.maxAllowedBytes -= bytesRead;
         this.usableBytes += bytesRead;
 
-        if(this.maxAllowedBytes < 0) throw new TransferTooBigException("Transfer too big, maximum is " + this.maximumTransferSize + " bytes");
+        if(this.maxAllowedBytes < 0) throw new TransferTooBigException("Maximum is " + this.maximumTransferSize + " bytes");
     }
 
     ///..
@@ -172,6 +166,14 @@ public final class SocketReader {
     private long parseChunkSize(final CharSequence charSequence) throws IOException {
 
         final int len = charSequence.length();
+        if(len == 0) throw new MalformedExchangeException("Illegal size chunk", GenericUtils.RESPONSE_FOR_MALFORMED);
+
+        final char firstChar = charSequence.charAt(0);
+
+        if(!Character.isDigit(firstChar) && (firstChar < 65 || firstChar > 70) && (firstChar < 97 || firstChar > 102)) {
+
+            throw new MalformedExchangeException("Illegal size", GenericUtils.RESPONSE_FOR_MALFORMED);
+        }
 
         int i = 0;
         long digit = Character.digit(charSequence.charAt(i++), 16);
@@ -189,7 +191,7 @@ public final class SocketReader {
         }
 
         if(inRange && i == len) return -result;
-        throw new IOException("Could not parse as hex '" + charSequence + "'");
+        throw new MalformedExchangeException("Could not parse as hex '" + charSequence + "'", GenericUtils.RESPONSE_FOR_MALFORMED);
     }
 
     ///

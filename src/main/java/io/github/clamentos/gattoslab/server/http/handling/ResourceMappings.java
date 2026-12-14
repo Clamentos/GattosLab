@@ -320,7 +320,7 @@ public final class ResourceMappings {
                 hashes.append("' ");
             }
 
-            hashes.deleteLastCharsUnsafe(1);
+            hashes.deleteLastCharUnsafe();
             hashes.append(';');
 
             return hashes.toString();

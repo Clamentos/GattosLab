@@ -16,10 +16,10 @@ public final class FastAtomicCounter {
     ///
     public FastAtomicCounter() {
 
-        final int cacheLineSize = GenericUtils.CPU_CACHE_LINE_SIZE_BYTES;
-        final int length = GenericUtils.CPU_THREAD_COUNT * cacheLineSize;
+        final int cacheLineSizeBytes = GenericUtils.CPU_CACHE_LINE_SIZE_BYTES;
+        final int length = GenericUtils.CPU_THREAD_COUNT * cacheLineSizeBytes;
 
-        this.dwordsPerCacheLine = cacheLineSize / Long.BYTES;
+        this.dwordsPerCacheLine = cacheLineSizeBytes / Long.BYTES;
         this.paddedCounters = new AtomicLongArray(length);
     }
 

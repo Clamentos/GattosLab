@@ -187,7 +187,7 @@ public final class SessionService {
         if(index == -1) return null;
 
         final int length = cookies.length();
-        final MutableString buffer = new MutableString(80);
+        final MutableString buffer = new MutableString(128);
 
         for(int i = index + ApplicationProperties.SESSION_COOKIE_NAME.length(); i < length; i++) {
 

@@ -11,9 +11,10 @@ import io.github.clamentos.gattoslab.utils.GenericUtils;
 ///..
 import java.io.Closeable;
 import java.io.IOException;
-import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -24,14 +25,11 @@ import lombok.Getter;
 public final class LoggerRoot implements Closeable {
 
     ///
-    public static final PrintStream STDOUT = System.out;
-    public static final PrintStream STDERR = System.err;
-
-    ///..
     public static final StringWriter EXCEPTION_STRING_WRITER = new StringWriter();
     public static final PrintWriter EXCEPTION_PRINT_WRITER = new PrintWriter(EXCEPTION_STRING_WRITER);
 
     ///..
+    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
     private static final int SLEEP_NANOS = 100_000;
     private static LoggerRoot INSTANCE;
 
@@ -45,7 +43,7 @@ public final class LoggerRoot implements Closeable {
 
         catch(final IOException | RuntimeException exc) {
 
-            exc.printStackTrace(STDERR);
+            logStderr("Could not initialize LoggerRoot", exc);
             System.exit(1);
         }
     }
@@ -84,6 +82,20 @@ public final class LoggerRoot implements Closeable {
         return INSTANCE;
     }
 
+    ///..
+    public static void logStdout(final String message) {
+
+        System.out.println(DATE_FORMATTER.format(LocalDateTime.now(GenericUtils.DEFAULT_ZONE_ID)) + ": " + message);
+    }
+
+    ///..
+    public static void logStderr(final String message, final Throwable exception) {
+
+        System.err.print(DATE_FORMATTER.format(LocalDateTime.now(GenericUtils.DEFAULT_ZONE_ID)) + ": " + message + " ");
+        if(exception != null) exception.printStackTrace();
+        System.err.print("\n");
+    }
+
     ///
     public void info(final String logger, final String message) {
 
@@ -112,7 +124,7 @@ public final class LoggerRoot implements Closeable {
 
             if(!this.drainWorker.join(ApplicationProperties.LOGGER_SHUTDOWN_TIMEOUT)) {
 
-                STDERR.println("Timed-out while joining the 'drainWorker'");
+                logStderr("Timed-out while joining the 'drainWorker'", null);
             }
         }
 
@@ -139,7 +151,7 @@ public final class LoggerRoot implements Closeable {
             attempts--;
         }
 
-        if(attempts == 0) STDERR.println(System.currentTimeMillis() + " >> " + "log time out");
+        if(attempts == 0) logStderr(".log(...) timed out", null);
     }
 
     ///..

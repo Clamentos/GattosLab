@@ -4,8 +4,6 @@ package io.github.clamentos.gattoslab.server;
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
-import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
-import io.github.clamentos.gattoslab.server.components.Acceptor;
 import io.github.clamentos.gattoslab.server.components.connection.ConnectionsTracker;
 
 ///..
@@ -26,17 +24,15 @@ public abstract class Server implements Closeable {
 
     ///
     protected final Logger logger;
-    protected final SquashingLogger squashingLogger;
 
     ///..
     protected final ConnectionsTracker connectionsTracker;
     protected final AtomicBoolean isClosed;
 
     ///
-    protected Server(final Logger logger, final SquashingLogger squashingLogger, final ConnectionsTracker connectionsTracker) {
+    protected Server(final Logger logger, final ConnectionsTracker connectionsTracker) {
 
         this.logger = logger;
-        this.squashingLogger = squashingLogger;
 
         this.connectionsTracker = connectionsTracker;
         this.isClosed = new AtomicBoolean();
@@ -90,17 +86,16 @@ public abstract class Server implements Closeable {
     }
 
     ///..
-    protected void stopAcceptors(final Acceptor[] acceptors, final Duration timeout) throws InterruptedException {
+    protected void stopAcceptors(final Thread[] acceptors, final Duration timeout) throws InterruptedException {
 
-        for(final Acceptor siteAcceptor : acceptors) {
+        for(final Thread acceptor : acceptors) {
 
-            final Thread acceptorThread = siteAcceptor.getAcceptorThread();
-            final String name = acceptorThread.getName();
+            final String name = acceptor.getName();
 
             this.logger.info("Joining '" + name + "'");
-            acceptorThread.interrupt();
+            acceptor.interrupt();
 
-            if(!acceptorThread.join(timeout)) {
+            if(!acceptor.join(timeout)) {
 
                 this.logger.warning("Timed-out while joining '" + name + "'");
             }

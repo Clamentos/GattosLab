@@ -20,15 +20,15 @@ public sealed class RawProxy permits HttpProxy {
     ///
     private final Pair<String, Integer> listeningAddress;
     private final Pair<String, Integer> destinationAddress;
-    private final int keepAliveDuration;
+    private final int age;
     private final boolean isSsl;
 
     ///
-    public RawProxy(final Pair<String, Integer> destinationAddress, final int keepAliveDuration) {
+    protected RawProxy(final Pair<String, Integer> destinationAddress, final int age) {
 
         this.listeningAddress = null;
         this.destinationAddress = destinationAddress;
-        this.keepAliveDuration = keepAliveDuration;
+        this.age = age;
         this.isSsl = false;
     }
 

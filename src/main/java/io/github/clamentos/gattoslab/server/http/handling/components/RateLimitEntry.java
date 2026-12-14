@@ -1,7 +1,6 @@
 package io.github.clamentos.gattoslab.server.http.handling.components;
 
 ///
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 ///..
@@ -15,13 +14,13 @@ public final class RateLimitEntry {
 
     ///
     private final AtomicLong requestCounter;
-    private final AtomicInteger blockCounter;
+    private final AtomicLong blockCounter;
 
     ///
     public RateLimitEntry(final int maxRequestsPerIp, final int blockCounterStart) {
 
         this.requestCounter = new AtomicLong(maxRequestsPerIp);
-        this.blockCounter = new AtomicInteger(blockCounterStart);
+        this.blockCounter = new AtomicLong(blockCounterStart);
     }
 
     ///
@@ -34,7 +33,7 @@ public final class RateLimitEntry {
     public boolean replenish(final int maxRequestsPerIp) {
 
         final long requestCounterValue = this.requestCounter.get();
-        final int blockCounterValue = this.blockCounter.get();
+        final long blockCounterValue = this.blockCounter.get();
 
         if(requestCounterValue == maxRequestsPerIp || (requestCounterValue <= 0 && blockCounterValue == 0)) return true;
         else if(requestCounterValue <= 0 && blockCounterValue > 0) this.blockCounter.decrementAndGet();

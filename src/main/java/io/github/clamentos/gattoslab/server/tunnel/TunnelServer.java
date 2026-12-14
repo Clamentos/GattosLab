@@ -5,9 +5,7 @@ import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.configuration.components.RawProxy;
 import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
-import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
 import io.github.clamentos.gattoslab.server.Server;
-import io.github.clamentos.gattoslab.server.components.Acceptor;
 import io.github.clamentos.gattoslab.server.components.SocketReader;
 import io.github.clamentos.gattoslab.server.components.connection.BufferType;
 import io.github.clamentos.gattoslab.server.components.connection.Connection;
@@ -27,19 +25,18 @@ import javax.net.ssl.SSLContext;
 public final class TunnelServer extends Server {
 
     ///
-    private final Acceptor[] acceptors;
+    private final Thread[] acceptors;
 
     ///
     public TunnelServer(
 
-        final SquashingLogger squashingLogger,
         final ConnectionsTracker connectionsTracker,
         final ApplicationProperties applicationProperties,
         final SSLContext sslContext
 
     ) throws IOException {
 
-        super(new Logger(), squashingLogger, connectionsTracker);
+        super(new Logger(), connectionsTracker);
         this.acceptors = this.createAcceptors(sslContext, applicationProperties.getTcpServers());
     }
 
@@ -134,7 +131,7 @@ public final class TunnelServer extends Server {
         }
 
         if(buffer != null) super.connectionsTracker.releaseBuffer(BufferType.TCP_PROXY, buffer);
-        super.connectionsTracker.removeConnection(connection);
+        super.connectionsTracker.closeConnection(connection);
 
         try {
 
@@ -171,9 +168,9 @@ public final class TunnelServer extends Server {
     }
 
     ///..
-    private Acceptor[] createAcceptors(final SSLContext sslContext, final Set<RawProxy> proxies) throws IOException {
+    private Thread[] createAcceptors(final SSLContext sslContext, final Set<RawProxy> proxies) throws IOException {
 
-        final Acceptor[] newTunnels = new Acceptor[proxies.size()];
+        final Thread[] acceptorThreads = new Thread[proxies.size()];
         int i = 0;
 
         for(final RawProxy proxy : proxies) {
@@ -183,13 +180,13 @@ public final class TunnelServer extends Server {
             final Thread acceptorThread = GenericUtils.spawnVirtualThread(
 
                 "gattos-lab-tcp-acceptor-task-" + i,
-                () -> this.accept(serverSocket, proxy.getListeningAddress(), proxy.getDestinationAddress(), proxy.getKeepAliveDuration())
+                () -> this.accept(serverSocket, proxy.getListeningAddress(), proxy.getDestinationAddress(), proxy.getAge())
             );
 
-            newTunnels[i++] = new Acceptor(serverSocket, acceptorThread);
+            acceptorThreads[i++] = acceptorThread;
         }
 
-        return newTunnels;
+        return acceptorThreads;
     }
 
     ///

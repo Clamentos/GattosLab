@@ -4,7 +4,6 @@ package io.github.clamentos.gattoslab.server;
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.observability.ObservabilityService;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
-import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
 import io.github.clamentos.gattoslab.scheduling.BatchScheduler;
 import io.github.clamentos.gattoslab.server.components.connection.ConnectionsTracker;
 import io.github.clamentos.gattoslab.server.http.HttpServer;
@@ -35,7 +34,6 @@ public final class ServerContainer implements Closeable {
 
     ///
     private final Logger logger;
-    private final SquashingLogger squashingLogger;
 
     ///..
     private final ApplicationProperties applicationProperties;
@@ -56,7 +54,6 @@ public final class ServerContainer implements Closeable {
     public ServerContainer(
 
         final ApplicationProperties applicationProperties,
-        final SquashingLogger squashingLogger,
         final BatchScheduler batchScheduler,
         final ConnectionsTracker connectionsTracker,
         final ObservabilityService observabilityService,
@@ -66,7 +63,6 @@ public final class ServerContainer implements Closeable {
     ) throws GeneralSecurityException, IOException {
 
         this.logger = new Logger();
-        this.squashingLogger = squashingLogger;
 
         this.applicationProperties = applicationProperties;
         this.connectionsTracker = connectionsTracker;
@@ -150,7 +146,6 @@ public final class ServerContainer implements Closeable {
 
         this.httpServerReference.set(new HttpServer(
 
-            this.squashingLogger,
             this.connectionsTracker,
             this.applicationProperties,
             sslContext,
@@ -161,7 +156,6 @@ public final class ServerContainer implements Closeable {
 
         this.tunnelServerReference.set(new TunnelServer(
 
-            this.squashingLogger,
             this.connectionsTracker,
             this.applicationProperties,
             sslContext

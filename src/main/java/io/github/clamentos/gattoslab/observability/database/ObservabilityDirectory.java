@@ -136,8 +136,10 @@ public final class ObservabilityDirectory<T extends Entity> {
 
         catch(final IOException exc) {
 
-            if(this.logger != null) this.logger.error("Could not delete", exc);
-            else LoggerRoot.STDERR.println("Could not delete because: " + exc);
+            final String message = "Could not delete";
+
+            if(this.logger != null) this.logger.error(message, exc);
+            else LoggerRoot.logStderr(message, exc);
 
             return 0;
         }

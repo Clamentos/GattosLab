@@ -96,7 +96,6 @@ public class Application {
         final ServerContainer requestExchanger = new ServerContainer(
 
             applicationProperties,
-            squashingLogger,
             batchScheduler,
             connectionsTracker,
             observabilityService,

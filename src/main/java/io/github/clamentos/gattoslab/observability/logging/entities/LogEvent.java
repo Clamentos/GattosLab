@@ -62,15 +62,15 @@ public final class LogEvent implements Resettable, Entity {
 
         writer.write(Long.toString(this.timestamp));
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
-        writer.write(String.valueOf(this.severity));
+        writer.write(this.severity.toString());
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
         writer.write(String.valueOf(this.thread));
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
-        writer.write(String.valueOf(this.logger));
+        writer.write(this.logger);
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
         writer.writeForObservability(String.valueOf(this.message));
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
-        writer.writeForObservability(String.valueOf(exceptionString));
+        writer.writeForObservability(exceptionString);
     }
 
     ///

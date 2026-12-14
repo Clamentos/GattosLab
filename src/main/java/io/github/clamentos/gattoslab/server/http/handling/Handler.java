@@ -156,7 +156,7 @@ public final class Handler extends Responder {
             if("close".equals(connectionStatus)) exchange.flagForClose();
         }
 
-        catch(final IOException exc) {
+        catch(final IOException exc) { // TODO: handle specific IOs
 
             exchange.flagForClose();
 

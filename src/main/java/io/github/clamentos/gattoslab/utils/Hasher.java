@@ -39,7 +39,7 @@ public final class Hasher {
 
         catch(final NoSuchAlgorithmException exc) {
 
-            exc.printStackTrace(LoggerRoot.STDERR);
+            LoggerRoot.logStderr("Could not initialize hasher", exc);
             System.exit(1);
         }
     }

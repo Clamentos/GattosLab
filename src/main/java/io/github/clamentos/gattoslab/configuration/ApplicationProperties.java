@@ -313,6 +313,7 @@ public final class ApplicationProperties {
         final List<String> splits = GenericUtils.fastSplit(data, ARRAY_SEPARATOR);
         final int length = splits.size();
         final Set<HttpProxy> proxies = HashSet.newHashSet(length);
+        final int pollMillis = (int)ApplicationProperties.SOCKET_SWEEPER_POLL_PERIOD.toMillis();
 
         for(int i = 0; i < length; i++) {
 
@@ -326,7 +327,7 @@ public final class ApplicationProperties {
 
                 components.get(0),
                 new Pair<>(components.get(1), this.parseAndValidatePort(components.get(2))),
-                keepAliveDuration
+                keepAliveDuration / pollMillis
             ));
         }
 
@@ -341,6 +342,7 @@ public final class ApplicationProperties {
         final List<String> splits = GenericUtils.fastSplit(data, ARRAY_SEPARATOR);
         final int length = splits.size();
         final Set<HttpProxy> proxies = HashSet.newHashSet(length);
+        final int pollMillis = (int)ApplicationProperties.SOCKET_SWEEPER_POLL_PERIOD.toMillis();
 
         for(int i = 0; i < length; i++) {
 
@@ -354,7 +356,7 @@ public final class ApplicationProperties {
 
                 components.get(0),
                 new Pair<>(components.get(1), this.parseAndValidatePort(components.get(2))),
-                keepAliveDuration,
+                keepAliveDuration / pollMillis,
                 Boolean.parseBoolean(components.get(4))
             ));
         }
@@ -370,6 +372,8 @@ public final class ApplicationProperties {
         final List<String> splits = GenericUtils.fastSplit(data, ARRAY_SEPARATOR);
         final int length = splits.size();
         final Set<RawProxy> proxies = HashSet.newHashSet(length);
+        final int pollMillis = (int)ApplicationProperties.SOCKET_SWEEPER_POLL_PERIOD.toMillis();
+        
 
         for(int i = 0; i < length; i++) {
 
@@ -383,7 +387,7 @@ public final class ApplicationProperties {
 
                 new Pair<>(components.get(0), this.parseAndValidatePort(components.get(1))),
                 new Pair<>(components.get(2), this.parseAndValidatePort(components.get(3))),
-                keepAliveDuration,
+                keepAliveDuration / pollMillis,
                 Boolean.parseBoolean(components.get(5))
             ));
         }

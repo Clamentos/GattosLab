@@ -183,9 +183,7 @@ public final class HttpExchange {
 
             else if(body instanceof final ChunkedResponseBodyCallback bodyCallback) {
 
-                this.writer.startChunked();
-                bodyCallback.writeBody(this.writer);
-                this.writer.endChunked();
+                this.writeChunkedBody(bodyCallback);
             }
         }
 
@@ -198,30 +196,41 @@ public final class HttpExchange {
     }
 
     ///..
-    public void respondForProxy(final CharSequence responseLine, final Map<HttpHeader, String> responseHeaders, final SocketReader proxyReader)
+    public void respondForProxy(final CharSequence responseLine, final Map<HttpHeader, String> proxyResponseHeaders, final SocketReader proxyReader)
     throws IOException {
 
         this.endTime = System.currentTimeMillis();
         this.responseStatus = HttpStatus.extractFromResponseLine(responseLine);
         this.isResponseStarted = true;
 
+        if(this.doForceClose) {
+
+            proxyResponseHeaders.remove(HttpHeader.KEEP_ALIVE);
+            proxyResponseHeaders.putAll(ApplicationProperties.CLOSE_CONNECTION_HEADER);
+        }
+
+        else {
+
+            proxyResponseHeaders.putAll(ApplicationProperties.KEEP_ALIVE_HEADERS);
+        }
+
         this.writer.write(responseLine);
         this.writer.write(GenericUtils.NEW_LINE_BYTES);
 
-        for(final Entry<HttpHeader, String> responseHeader : responseHeaders.entrySet()) {
+        for(final Entry<HttpHeader, String> proxyResponseHeader : proxyResponseHeaders.entrySet()) {
 
-            final HttpHeader responseHeaderKey = responseHeader.getKey();
-            final String responseHeaderValue = responseHeader.getValue();
+            final HttpHeader proxyResponseHeaderKey = proxyResponseHeader.getKey();
+            final String proxyResponseHeaderValue = proxyResponseHeader.getValue();
 
-            this.responseHeaders.put(responseHeaderKey, responseHeaderValue);
+            this.responseHeaders.put(proxyResponseHeaderKey, proxyResponseHeaderValue);
 
-            this.writer.write(responseHeaderKey.getResponseValue());
-            this.writer.write(responseHeaderValue);
+            this.writer.write(proxyResponseHeaderKey.getResponseValue());
+            this.writer.write(proxyResponseHeaderValue);
             this.writer.write(GenericUtils.NEW_LINE_BYTES);
         }
 
         this.writer.write(GenericUtils.NEW_LINE_BYTES);
-        final String transferEncoding = responseHeaders.get(HttpHeader.TRANSFER_ENCODING);
+        final String transferEncoding = proxyResponseHeaders.get(HttpHeader.TRANSFER_ENCODING);
 
         if(transferEncoding != null && transferEncoding.contains("chunked")) {
 
@@ -230,7 +239,7 @@ public final class HttpExchange {
 
         else {
 
-            final String contentLength = responseHeaders.get(HttpHeader.CONTENT_LENGTH);
+            final String contentLength = proxyResponseHeaders.get(HttpHeader.CONTENT_LENGTH);
             final int bodyLength = contentLength != null && !contentLength.isEmpty() ? Integer.parseInt(contentLength) : 0;
 
             proxyReader.transferTo(this.writer, bodyLength);
@@ -253,6 +262,25 @@ public final class HttpExchange {
             Instant.ofEpochMilli(this.endTime),
             GenericUtils.DEFAULT_ZONE_ID
         ));
+    }
+
+    ///..
+    private void writeChunkedBody(final ChunkedResponseBodyCallback bodyCallback) throws IOException {
+
+        this.writer.startChunked();
+
+        try {
+
+            bodyCallback.writeBody(this.writer);
+        }
+
+        catch(final IOException exc) {
+
+            this.writer.endChunked();
+            throw exc;
+        }
+
+        this.writer.endChunked();
     }
 
     ///
