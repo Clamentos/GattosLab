@@ -15,7 +15,7 @@ import io.github.clamentos.gattoslab.configuration.components.RawProxy;
 import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
-import io.github.clamentos.gattoslab.exceptions.TransferTooBigException;
+import io.github.clamentos.gattoslab.exceptions.HandlingException;
 import io.github.clamentos.gattoslab.observability.logging.entities.LogEvent;
 import io.github.clamentos.gattoslab.observability.logging.entities.components.LogSeverity;
 import io.github.clamentos.gattoslab.scheduling.components.SimpleCron;
@@ -58,7 +58,7 @@ class SimpleUnitTests {
 
     ///
     @Test
-    void readLineStripsCrlf() throws IOException {
+    void readLineStripsCrlf() throws HandlingException, IOException {
 
         final SocketReader reader = new SocketReader(bytes("abc\r\ndef\r\n"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final MutableString line = new MutableString(16);
@@ -74,7 +74,7 @@ class SimpleUnitTests {
 
     ///..
     @Test
-    void readLineHandlesEmptyLine() throws IOException {
+    void readLineHandlesEmptyLine() throws HandlingException, IOException {
 
         final SocketReader reader = new SocketReader(bytes("\r\nx\r\n"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final MutableString line = new MutableString(16);
@@ -90,7 +90,7 @@ class SimpleUnitTests {
 
     ///..
     @Test
-    void readLineKeepsLoneLf() throws IOException {
+    void readLineKeepsLoneLf() throws HandlingException, IOException {
 
         final SocketReader reader = new SocketReader(bytes("a\nb\r\n"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final MutableString line = new MutableString(16);
@@ -103,7 +103,7 @@ class SimpleUnitTests {
 
     ///..
     @Test
-    void readLineSpansBufferFills() throws IOException {
+    void readLineSpansBufferFills() throws HandlingException, IOException {
 
         final SocketReader reader = new SocketReader(bytes("hello\r\nworld\r\n"), new byte[4], Long.MAX_VALUE);
         final MutableString line = new MutableString(16);
@@ -135,7 +135,7 @@ class SimpleUnitTests {
 
     ///..
     @Test
-    void transferToCopiesExactlyTheRequestedAmount() throws IOException {
+    void transferToCopiesExactlyTheRequestedAmount() throws HandlingException, IOException {
 
         final SocketReader reader = new SocketReader(bytes("0123456789"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -152,7 +152,7 @@ class SimpleUnitTests {
 
     ///..
     @Test
-    void transferToSpansBufferFills() throws IOException {
+    void transferToSpansBufferFills() throws HandlingException, IOException {
 
         final byte[] payload = new byte[100];
 
@@ -170,7 +170,7 @@ class SimpleUnitTests {
 
     ///..
     @Test
-    void transferToEnforcesMaximumTransferSize() throws IOException {
+    void transferToEnforcesMaximumTransferSize() throws HandlingException, IOException {
 
         final SocketReader reader = new SocketReader(bytes("0123456789"), new byte[4], 5);
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -178,12 +178,12 @@ class SimpleUnitTests {
         reader.transferTo(out, 4);
 
         assertEquals("0123", out.toString(StandardCharsets.ISO_8859_1));
-        assertThrows(TransferTooBigException.class, () -> reader.transferTo(new ByteArrayOutputStream(), 1));
+        assertThrows(HandlingException.class, () -> reader.transferTo(new ByteArrayOutputStream(), 1));
     }
 
     ///..
     @Test
-    void resetAllowedRestoresTheTransferBudget() throws IOException {
+    void resetAllowedRestoresTheTransferBudget() throws HandlingException, IOException {
 
         final SocketReader reader = new SocketReader(bytes("0123456789"), new byte[4], 5);
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -197,7 +197,7 @@ class SimpleUnitTests {
 
     ///..
     @Test
-    void transferToChunkedHandlesEmptyBody() throws IOException {
+    void transferToChunkedHandlesEmptyBody() throws HandlingException, IOException {
 
         final SocketReader reader = new SocketReader(bytes("0\r\n\r\n"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final ByteArrayOutputStream delegate = new ByteArrayOutputStream();
@@ -208,7 +208,7 @@ class SimpleUnitTests {
 
     ///..
     @Test
-    void transferToChunkedPassesThroughWellFormedBodies() throws IOException {
+    void transferToChunkedPassesThroughWellFormedBodies() throws HandlingException, IOException {
 
         final String chunked = "5\r\nhello\r\n6\r\nworld!\r\n0\r\n\r\n";
         final SocketReader reader = new SocketReader(bytes(chunked), new byte[BUFFER_SIZE], Long.MAX_VALUE);
@@ -225,8 +225,8 @@ class SimpleUnitTests {
         final SocketReader reader = new SocketReader(bytes("GARBAGE\r\n0\r\n\r\n"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final StreamWriter writer = new StreamWriter(new ByteArrayOutputStream(), 64);
 
-        final IOException exc = assertThrows(IOException.class, () -> reader.transferToChunked(writer));
-        assertEquals("Illegal chunk size", exc.getMessage());
+        final HandlingException exc = assertThrows(HandlingException.class, () -> reader.transferToChunked(writer));
+        assertEquals("Malformed length chunk", exc.getMessage());
     }
 
     ///..
@@ -236,8 +236,8 @@ class SimpleUnitTests {
         final SocketReader reader = new SocketReader(bytes("8000000000000001\r\n"), new byte[BUFFER_SIZE], Long.MAX_VALUE);
         final StreamWriter writer = new StreamWriter(new ByteArrayOutputStream(), 64);
 
-        final IOException error = assertThrows(IOException.class, () -> reader.transferToChunked(writer));
-        assertEquals("Could not parse as hex '8000000000000001'", error.getMessage());
+        final HandlingException error = assertThrows(HandlingException.class, () -> reader.transferToChunked(writer));
+        assertEquals("Malformed length chunk", error.getMessage());
     }
 
     ///..
@@ -252,7 +252,7 @@ class SimpleUnitTests {
 
     ///..
     @Test
-    void socketReaderRandomTransfers() throws IOException {
+    void socketReaderRandomTransfers() throws HandlingException, IOException {
 
         final long seed = 12394821204L;
         final int bound = 16777216;
@@ -617,22 +617,22 @@ class SimpleUnitTests {
     @Test
     void httpProxyEquals() {
 
-        final HttpProxy proxy = new HttpProxy("test-host", new Pair<>("foo", 8080), 123);
+        final HttpProxy proxy = new HttpProxy(new Pair<>("foo", 8080), 123, "test-host");
 
-        assertEquals(proxy, new HttpProxy("test-host", new Pair<>("foo", 8080), 123));
-        assertEquals(proxy, new HttpProxy("test-host", new Pair<>("bar", 8081), 567));
-        assertNotEquals(proxy, new HttpProxy("test-host-different", new Pair<>("foo", 8080), 123));
+        assertEquals(proxy, new HttpProxy(new Pair<>("foo", 8080), 123, "test-host"));
+        assertEquals(proxy, new HttpProxy(new Pair<>("bar", 8081), 567, "test-host"));
+        assertNotEquals(proxy, new HttpProxy(new Pair<>("foo", 8080), 123, "test-host-different"));
     }
 
     ///..
     @Test
     void rawProxyEquals() {
 
-        final RawProxy proxy = new RawProxy(new Pair<>("foo", 8080), new Pair<>("bar", 8081), 123, false);
+        final RawProxy proxy = new RawProxy(new Pair<>("foo", 8080), new Pair<>("bar", 8081), false, 123);
 
-        assertEquals(proxy, new RawProxy(new Pair<>("foo", 8080), new Pair<>("bar", 8081), 123, false));
-        assertEquals(proxy, new RawProxy(new Pair<>("foo", 8080), new Pair<>("foobar", 8082), 456, true));
-        assertNotEquals(proxy, new RawProxy(new Pair<>("foobar", 8082), new Pair<>("bar", 8081), 123, false));
+        assertEquals(proxy, new RawProxy(new Pair<>("foo", 8080), new Pair<>("bar", 8081), false, 123));
+        assertEquals(proxy, new RawProxy(new Pair<>("foo", 8080), new Pair<>("foobar", 8082), true, 456));
+        assertNotEquals(proxy, new RawProxy(new Pair<>("foobar", 8082), new Pair<>("bar", 8081), false, 123));
     }
 
     ///..

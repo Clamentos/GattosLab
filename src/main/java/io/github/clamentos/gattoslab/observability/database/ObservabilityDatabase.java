@@ -10,19 +10,25 @@ import io.github.clamentos.gattoslab.observability.search.SearchFilter;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import java.util.stream.Stream;
+
+///..
+import lombok.Getter;
+
+///
+@Getter
 
 ///
 public final class ObservabilityDatabase {
@@ -46,11 +52,12 @@ public final class ObservabilityDatabase {
     }
 
     ///
-    public Stream<String> readLogs(final SearchFilter searchFilter) throws IOException {
+    public Cursor<List<String>> readLogs(final SearchFilter searchFilter) throws IOException {
 
         final long startTime = searchFilter.getStartTime();
         final long endTime = searchFilter.getEndTime();
 
+        final BufferedReader[] readers = this.createReaders(startTime, endTime, this.logsDirectory);
         final List<String> searchFilterArguments = searchFilter.getStrings();
 
         final String severity = searchFilterArguments.get(0);
@@ -59,31 +66,38 @@ public final class ObservabilityDatabase {
         final String messagePattern = searchFilterArguments.get(3);
         final String exceptionClassPattern = searchFilterArguments.get(4);
 
-        return this.fetch(startTime, endTime, logsDirectory, line -> {
+        return new Cursor<>(
 
-            final List<String> log = GenericUtils.fastSplit(line, ApplicationProperties.FIELD_SEPARATOR);
-            final long logTimestamp = Long.parseLong(log.get(0));
+            readers,
 
-            final boolean isExcluded =
+            log -> {
 
-                (logTimestamp < startTime || logTimestamp > endTime) ||
-                (!severity.isEmpty() && !log.get(1).equals(severity)) ||
-                (!threadPattern.isEmpty() && !log.get(2).contains(threadPattern)) ||
-                (!loggerPattern.isEmpty() && !log.get(3).contains(loggerPattern)) ||
-                (!messagePattern.isEmpty() && !log.get(4).contains(messagePattern)) ||
-                (!exceptionClassPattern.isEmpty() && !log.get(5).contains(exceptionClassPattern))
-            ;
+                final long logTimestamp = Long.parseLong(log.get(1));
 
-            return !isExcluded;
-        });
+                final boolean isExcluded =
+
+                    (logTimestamp < startTime || logTimestamp > endTime) ||
+                    (!severity.isEmpty() && !log.get(2).equals(severity)) ||
+                    (!threadPattern.isEmpty() && !log.get(3).contains(threadPattern)) ||
+                    (!loggerPattern.isEmpty() && !log.get(4).contains(loggerPattern)) ||
+                    (!messagePattern.isEmpty() && !log.get(5).contains(messagePattern)) ||
+                    (!exceptionClassPattern.isEmpty() && !log.get(6).contains(exceptionClassPattern))
+                ;
+
+                return !isExcluded;
+            },
+
+            Function.identity()
+        );
     }
 
     ///..
-    public Stream<RequestMetricsEntity> readRequests(final SearchFilter searchFilter) throws IOException {
+    public Cursor<RequestMetricsEntity> readRequests(final SearchFilter searchFilter) throws IOException {
 
         final long startTime = searchFilter.getStartTime();
         final long endTime = searchFilter.getEndTime();
 
+        final BufferedReader[] readers = this.createReaders(startTime, endTime, this.requestMetricsDirectory);
         final List<String> searchFilterArguments = searchFilter.getStrings();
 
         final String isUnknown = searchFilterArguments.get(0);
@@ -92,132 +106,105 @@ public final class ObservabilityDatabase {
         final String domainPattern = searchFilterArguments.get(3);
         final String remoteAddressPattern = searchFilterArguments.get(4);
 
-        return this.fetch(startTime, endTime, requestMetricsDirectory, line -> {
+        return new Cursor<>(
 
-            final List<String> request = GenericUtils.fastSplit(line, ApplicationProperties.FIELD_SEPARATOR);
-            final long requestTimestamp = Long.parseLong(request.get(0));
+            readers,
 
-            final boolean isExcluded =
+            request -> {
 
-                (requestTimestamp < startTime || requestTimestamp > endTime) ||
-                (!isUnknown.isEmpty() && !isUnknown.equals(request.get(5))) ||
-                (!userAgentPattern.isEmpty() && !request.get(4).contains(userAgentPattern)) ||
-                (!uriPattern.isEmpty() && !request.get(3).contains(uriPattern)) ||
-                (!domainPattern.isEmpty() && !request.get(2).contains(domainPattern)) ||
-                (!remoteAddressPattern.isEmpty() && !request.get(8).contains(remoteAddressPattern))
-            ;
+                final long requestTimestamp = Long.parseLong(request.get(1));
 
-            return !isExcluded;
-        })
-        .map(line -> {
+                final boolean isExcluded =
 
-            final List<String> entityComponents = GenericUtils.fastSplit(line, ApplicationProperties.FIELD_SEPARATOR);
+                    (requestTimestamp < startTime || requestTimestamp > endTime) ||
+                    (!isUnknown.isEmpty() && !isUnknown.equals(request.get(6))) ||
+                    (!userAgentPattern.isEmpty() && !request.get(5).contains(userAgentPattern)) ||
+                    (!uriPattern.isEmpty() && !request.get(4).contains(uriPattern)) ||
+                    (!domainPattern.isEmpty() && !request.get(3).contains(domainPattern)) ||
+                    (!remoteAddressPattern.isEmpty() && !request.get(9).contains(remoteAddressPattern))
+                ;
 
-            return new RequestMetricsEntity(
+                return !isExcluded;
+            },
 
-                Long.parseLong(entityComponents.get(0)),
-                Integer.parseInt(entityComponents.get(1)),
-                entityComponents.get(2),
-                entityComponents.get(3),
-                entityComponents.get(4),
-                Boolean.parseBoolean(entityComponents.get(5)),
-                Short.parseShort(entityComponents.get(6)),
-                Boolean.parseBoolean(entityComponents.get(7)),
-                InetAddress.ofLiteral(entityComponents.get(8))
-            );
-        });
+            request -> new RequestMetricsEntity(
+
+                Long.parseLong(request.get(0)),
+                Long.parseLong(request.get(1)),
+                Integer.parseInt(request.get(2)),
+                request.get(3),
+                request.get(4),
+                request.get(5),
+                request.get(6).charAt(0) == 'Y',
+                Short.parseShort(request.get(7)),
+                request.get(8).charAt(0) == 'Y',
+                InetAddress.ofLiteral(request.get(9))
+            )
+        );
     }
 
     ///..
-    public Stream<SystemMetricsEntity> readSystemMetrics(final SearchFilter searchFilter) throws IOException {
+    public Cursor<SystemMetricsEntity> readSystemMetrics(final SearchFilter searchFilter) throws IOException {
 
         final long startTime = searchFilter.getStartTime();
         final long endTime = searchFilter.getEndTime();
 
-        return this.fetch(startTime, endTime, systemMetricsDirectory, line -> {
+        final BufferedReader[] readers = this.createReaders(startTime, endTime, this.systemMetricsDirectory);
 
-            final List<String> metrics = GenericUtils.fastSplit(line, ApplicationProperties.FIELD_SEPARATOR);
-            final long requestTimestamp = Long.parseLong(metrics.get(0));
+        return new Cursor<>(
 
-            return requestTimestamp >= startTime && requestTimestamp <= endTime;
-        })
-        .map(line -> {
+            readers,
 
-            final List<String> entityComponents = GenericUtils.fastSplit(line, ApplicationProperties.FIELD_SEPARATOR);
+            metric -> {
 
-            final List<Pair<String, Long>> connectionOpenedEventCounters = this.parseConnectionCounters(GenericUtils.fastSplit(
+                final long requestTimestamp = Long.parseLong(metric.get(0));
+                return requestTimestamp >= startTime && requestTimestamp <= endTime;
+            },
 
-                entityComponents.get(19),
-                ApplicationProperties.ARRAY_SEPARATOR
-            ));
+            metric -> new SystemMetricsEntity(
 
-            final List<Pair<String, Long>> connectionClosedEventCounters = this.parseConnectionCounters(GenericUtils.fastSplit(
-
-                entityComponents.get(20),
-                ApplicationProperties.ARRAY_SEPARATOR
-            ));
-
-            return new SystemMetricsEntity(
-
-                Long.parseLong(entityComponents.get(0)),
-                Long.parseLong(entityComponents.get(1)),
-                Long.parseLong(entityComponents.get(2)),
-                Long.parseLong(entityComponents.get(3)),
-                Long.parseLong(entityComponents.get(4)),
-                Long.parseLong(entityComponents.get(5)),
-                Long.parseLong(entityComponents.get(6)),
-                Long.parseLong(entityComponents.get(7)),
-                Long.parseLong(entityComponents.get(8)),
-                Long.parseLong(entityComponents.get(9)),
-                Long.parseLong(entityComponents.get(10)),
-                Long.parseLong(entityComponents.get(11)),
-                Long.parseLong(entityComponents.get(12)),
-                Long.parseLong(entityComponents.get(13)),
-                Long.parseLong(entityComponents.get(14)),
-                Long.parseLong(entityComponents.get(15)),
-                Long.parseLong(entityComponents.get(16)),
-                Long.parseLong(entityComponents.get(17)),
-                Long.parseLong(entityComponents.get(18)),
-                connectionOpenedEventCounters,
-                connectionClosedEventCounters
-            );
-        });
+                Long.parseLong(metric.get(0)),
+                Long.parseLong(metric.get(1)),
+                Long.parseLong(metric.get(2)),
+                Long.parseLong(metric.get(3)),
+                Long.parseLong(metric.get(4)),
+                Long.parseLong(metric.get(5)),
+                Long.parseLong(metric.get(6)),
+                Long.parseLong(metric.get(7)),
+                Long.parseLong(metric.get(8)),
+                Long.parseLong(metric.get(9)),
+                Long.parseLong(metric.get(10)),
+                Long.parseLong(metric.get(11)),
+                Long.parseLong(metric.get(12)),
+                Long.parseLong(metric.get(13)),
+                Long.parseLong(metric.get(14)),
+                Long.parseLong(metric.get(15)),
+                Long.parseLong(metric.get(16)),
+                Long.parseLong(metric.get(17)),
+                this.parsePlural(metric.get(18)),
+                this.parsePlural(metric.get(19)),
+                this.parsePlural(metric.get(20))
+            )
+        );
     }
 
     ///.
-    private Stream<String> fetch(final long startTime, final long endTime, final ObservabilityDirectory<?> directory, final Predicate<String> filter)
-    throws IOException {
+    private BufferedReader[] createReaders(final long startTime, final long endTime, final ObservabilityDirectory<?> directory) throws IOException {
 
-        try {
+        final List<Path> files = this.filterFiles(startTime, endTime, directory);
+        final int length = files.size();
+        final BufferedReader[] readers = new BufferedReader[length];
 
-            return this.filterFiles(directory, Files.list(directory.getDirectory()), startTime, endTime).flatMap(file -> {
+        for(int i = 0; i < length; i++) {
 
-                try {
-
-                    return Files.lines(file, StandardCharsets.ISO_8859_1);
-                }
-
-                catch(final IOException exc) {
-
-                    throw new UncheckedIOException(exc);
-                }
-            })
-            .filter(filter);
+            readers[i] = Files.newBufferedReader(files.get(i), StandardCharsets.ISO_8859_1);
         }
 
-        catch(final UncheckedIOException exc) {
-
-            throw new IOException(exc);
-        }
-
-        catch(final NoSuchFileException _) {
-
-            return Stream.empty();
-        }
+        return readers;
     }
 
     ///..
-    private Stream<Path> filterFiles(final ObservabilityDirectory<?> directory, final Stream<Path> files, final long startTime, final long endTime) {
+    private List<Path> filterFiles(final long startTime, final long endTime, final ObservabilityDirectory<?> directory) throws IOException {
 
         final long startTimeFilterClamped = Math.max(startTime, GenericUtils.MIN_ISO_DATE_TIMESTAMP);
         final long endTimeFilterClamped = Math.min(endTime, GenericUtils.MAX_ISO_DATE_TIMESTAMP);
@@ -236,26 +223,37 @@ public final class ObservabilityDatabase {
 
         )).getFileName().toString();
 
-        return files.filter(path -> {
+        try(final Stream<Path> files = Files.list(directory.getDirectory())) {
 
-            final String pathString = path.getFileName().toString();
-            return pathString.compareTo(fileStart) >= 0 && pathString.compareTo(fileEnd) <= 0;
-        })
-        .sorted();
+            return files.filter(file -> {
+
+                final String pathString = file.getFileName().toString();
+                return pathString.compareTo(fileStart) >= 0 && pathString.compareTo(fileEnd) <= 0;
+            })
+            .sorted()
+            .toList();
+        }
+
+        catch(final UncheckedIOException exc) {
+
+            throw new IOException(exc);
+        }
     }
 
     ///..
-    private List<Pair<String, Long>> parseConnectionCounters(final List<String> splits) {
+    private List<Pair<String, Long>> parsePlural(final String line) {
 
-        final List<Pair<String, Long>> counters = new ArrayList<>();
+        final List<String> splits = GenericUtils.fastSplit(line, ApplicationProperties.ARRAY_SEPARATOR);
+        final int length = splits.size();
+        final List<Pair<String, Long>> pairs = new ArrayList<>(length);
 
-        for(final String split : splits) {
+        for(int i = 0; i < length; i++) {
 
-            final List<String> keyValue = GenericUtils.fastSplit(split, ApplicationProperties.KEY_VALUE_SEPARATOR);
-            counters.add(new Pair<>(keyValue.get(0), Long.parseLong(keyValue.get(1))));
+            final List<String> keyValue = GenericUtils.fastSplit(splits.get(i), ApplicationProperties.KEY_VALUE_SEPARATOR);
+            pairs.add(new Pair<>(keyValue.get(0), Long.parseLong(keyValue.get(1))));
         }
 
-        return counters;
+        return pairs;
     }
 
     ///

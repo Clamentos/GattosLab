@@ -33,13 +33,14 @@ class StaticSiteTests extends ApplicationTests {
     ///
     @ParameterizedTest
     @MethodSource("sitePaths")
-    void servesEveryMappedSiteResource(final String path) throws Exception {
+    void servesEveryMappedSiteResource(final String path, final boolean isAttachment) throws Exception {
 
         final HttpResponse<byte[]> response = exchange(SITE_PORT, path, HttpMethod.GET, Map.of());
 
         assertEquals(HttpStatus.OK.getCode(), response.statusCode());
-        checkHeadersForContent(response);
+        checkHeadersForContent(response, false);
 
+        if(isAttachment) assertEquals("attachment", response.headers().firstValue("Content-Disposition").orElse(null));
         final StaticResource resource = (StaticResource)Application.exposeResourceMappingsForTests().getPublic(HOST + ":" + SITE_PORT, path);
 
         if(resource.getDiskPath() != null) {
@@ -92,7 +93,7 @@ class StaticSiteTests extends ApplicationTests {
             .get(HOST + ":" + SITE_PORT)
             .entrySet()
             .stream()
-            .map(entry -> Arguments.of(entry.getKey()))
+            .map(entry -> Arguments.of(entry.getKey(), entry.getValue().isAttachment()))
         ;
     }
 

@@ -39,10 +39,10 @@ public final class SystemMetricsEntity implements Entity {
     private final long systemMemoryUsed;
     private final long metaSpaceUsed;
     private final long heapUsed;
-    private final long storageUsed;
     private final long requestMetricsEquilibrium;
 
     ///..
+    private final List<Pair<String, Long>> storageUsed;
     private final List<Pair<String, Long>> socketsOpened;
     private final List<Pair<String, Long>> socketsClosed;
 
@@ -84,18 +84,18 @@ public final class SystemMetricsEntity implements Entity {
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
         writer.write(Long.toString(this.heapUsed));
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
-        writer.write(Long.toString(this.storageUsed));
-        writer.write(ApplicationProperties.FIELD_SEPARATOR);
         writer.write(Long.toString(this.requestMetricsEquilibrium));
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
 
-        this.writeSocketsCount(this.socketsOpened, writer);
+        this.writePlural(this.storageUsed, writer);
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
-        this.writeSocketsCount(this.socketsClosed, writer);
+        this.writePlural(this.socketsOpened, writer);
+        writer.write(ApplicationProperties.FIELD_SEPARATOR);
+        this.writePlural(this.socketsClosed, writer);
     }
 
     ///.
-    private void writeSocketsCount(final List<Pair<String, Long>> socketsCount, final StreamWriter writer) throws IOException {
+    private void writePlural(final List<Pair<String, Long>> socketsCount, final StreamWriter writer) throws IOException {
 
         final int length = socketsCount.size();
 

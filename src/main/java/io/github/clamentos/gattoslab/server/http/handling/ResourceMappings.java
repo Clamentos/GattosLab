@@ -46,27 +46,45 @@ public final class ResourceMappings {
     ///..
     private final Map<String, Pair<HttpProxy, Void>> knownPublicDomains;
     private final Map<String, Pair<HttpProxy, Void>> knownPrivateDomains;
-    private final Set<String> privateApiDomains;
 
     ///
     public ResourceMappings(final ApplicationProperties applicationProperties) throws IOException, NoSuchAlgorithmException {
 
         final Logger logger = new Logger();
-        final MessageDigest digester = MessageDigest.getInstance("SHA-256");
+        final MessageDigest cspHasher = MessageDigest.getInstance("SHA-256");
         final String diskBasedResourcesPathPrefix = applicationProperties.getDiskBasedResourcesPathPrefix();
+        final String downloadBasedResourcesPathPrefix = applicationProperties.getDownloadBasedResourcesPathPrefix();
         final Map<Path, Set<String>> publicResources = applicationProperties.getPublicResources();
         final Map<Path, Set<String>> privateResources = applicationProperties.getPrivateResources();
 
-        this.publicResourcesMappings = this.generateDomainResourceMappings(logger, digester, publicResources, diskBasedResourcesPathPrefix, false);
-        this.privateResourcesMappings = this.generateDomainResourceMappings(logger, digester, privateResources, diskBasedResourcesPathPrefix, true);
+        this.publicResourcesMappings = this.generateDomainResourceMappings(
+
+            logger,
+            cspHasher,
+            publicResources,
+            applicationProperties.getResourcesSubpathIndex(),
+            diskBasedResourcesPathPrefix,
+            downloadBasedResourcesPathPrefix,
+            false
+        );
+
+        this.privateResourcesMappings = this.generateDomainResourceMappings(
+
+            logger,
+            cspHasher,
+            privateResources,
+            applicationProperties.getResourcesSubpathIndex(),
+            diskBasedResourcesPathPrefix,
+            downloadBasedResourcesPathPrefix,
+            true
+        );
 
         this.knownPublicDomains = this.generateKnownDomains(publicResources, applicationProperties.getHttpPublicProxyServers());
         this.knownPrivateDomains = this.generateKnownDomains(privateResources, applicationProperties.getHttpPrivateProxyServers());
-        this.privateApiDomains = applicationProperties.getPrivateApiDomains();
 
         final Pair<HttpProxy, Void> placeholder = new Pair<>(null, null);
 
-        for(final String privateApiDomain : this.privateApiDomains) {
+        for(final String privateApiDomain : applicationProperties.getPrivateApiDomains()) {
 
             this.knownPrivateDomains.put(privateApiDomain, placeholder);
         }
@@ -90,7 +108,7 @@ public final class ResourceMappings {
         final StaticResource resource = domainMappings.get(path);
         if(resource != null) return resource;
 
-        return this.privateApiDomains.contains(domain) ? Api.decode(path) : null;
+        return Api.decode(path);
     }
 
     ///..
@@ -109,33 +127,44 @@ public final class ResourceMappings {
     private Map<String, Map<String, StaticResource>> generateDomainResourceMappings(
 
         final Logger logger,
-        final MessageDigest digester,
+        final MessageDigest cspHasher,
         final Map<Path, Set<String>> resources,
+        final int resourcesSubpathIndex,
         final String diskBasedResourcesPathPrefix,
+        final String downloadBasedResourcesPathPrefix,
         final boolean isPrivate
 
     ) throws IOException {
 
         final Map<String, Map<String, StaticResource>> domainResourceMappings = new HashMap<>();
+        int domainCounter = 0;
 
         for(final Entry<Path, Set<String>> resourceMapping : resources.entrySet()) {
 
             final Set<String> domains = resourceMapping.getValue();
+            domainCounter += domains.size();
 
             final Map<String, StaticResource> mappings = this.generateResourceMappings(
 
                 logger,
-                digester,
+                cspHasher,
                 resourceMapping.getKey(),
                 domains,
+                resourcesSubpathIndex,
                 diskBasedResourcesPathPrefix,
+                downloadBasedResourcesPathPrefix,
                 isPrivate
             );
 
             for(final String domain : domains) {
 
-                domainResourceMappings.put(domain, mappings);
+                domainResourceMappings.computeIfAbsent(domain, _ -> new HashMap<>()).putAll(mappings);
             }
+        }
+
+        if(domainCounter > domainResourceMappings.size()) {
+
+            logger.warning("Some resource mappings share the same domain, they have been merged");
         }
 
         return domainResourceMappings;
@@ -145,10 +174,12 @@ public final class ResourceMappings {
     private Map<String, StaticResource> generateResourceMappings(
 
         final Logger logger,
-        final MessageDigest digester,
+        final MessageDigest cspHasher,
         final Path siteResources,
         final Set<String> domains,
+        final int resourcesSubpathIndex,
         final String siteDiskBasedResourcesPathPrefix,
+        final String downloadBasedResourcesPathPrefix,
         final boolean isPrivate
 
     ) throws IOException {
@@ -163,23 +194,26 @@ public final class ResourceMappings {
             final String path =
 
                 File.separatorChar +
-                prefixedPath.subpath(ApplicationProperties.RESOURCES_SUBPATH_INDEX, prefixedPath.getNameCount()).toString()
+                prefixedPath.subpath(resourcesSubpathIndex, prefixedPath.getNameCount()).toString()
             ;
 
-            final Path diskPath = path.contains(siteDiskBasedResourcesPathPrefix) ? prefixedPath : null;
-            final byte[] compressedContent = diskPath == null ? this.compress(prefixedPath) : null;
             final MimeType mimeType = this.decodeMimeType(path, logger);
-            final String cspHeaderValue = this.calculateCspHeader(mimeType, prefixedPath, digester);
+            final Path diskPath = path.contains(siteDiskBasedResourcesPathPrefix) ? prefixedPath : null;
+            final String cspHeaderValue = this.calculateCspHeader(mimeType, prefixedPath, cspHasher);
+            final byte[] compressedContent = diskPath == null ? this.compress(prefixedPath) : null;
+            final boolean isAttachment = path.contains(downloadBasedResourcesPathPrefix);
             final boolean isAuthenticated = isPrivate && !path.contains(ApplicationProperties.LOGIN_PATH);
+            final boolean isCacheable = !isAttachment && !isAuthenticated && !path.contains(ApplicationProperties.LOGIN_PATH);
 
             mappings.put(path.replace('\\', '/'), new StaticResource(
 
                 mimeType,
-                !isAuthenticated,
                 diskPath,
                 cspHeaderValue,
                 compressedContent,
-                isAuthenticated
+                isAttachment,
+                isAuthenticated,
+                isCacheable
             ));
 
             if(compressedContent != null) compressedSiteSize += compressedContent.length;
@@ -257,15 +291,15 @@ public final class ResourceMappings {
     }
 
     ///..
-    private String calculateCspHeader(final MimeType mimeType, final Path path, final MessageDigest digester)
+    private String calculateCspHeader(final MimeType mimeType, final Path path, final MessageDigest cspHasher)
     throws IOException, IllegalArgumentException {
 
         String cspHeaderValue = null;
 
         if(mimeType == MimeType.HTML) {
 
-            String cspScriptHashes = this.calculateCspHashes(path, "<script", "</script>", digester);
-            String cspStyleHashes = this.calculateCspHashes(path, "<style", "</style>", digester);
+            String cspScriptHashes = this.calculateCspHashes(path, "<script", "</script>", cspHasher);
+            String cspStyleHashes = this.calculateCspHashes(path, "<style", "</style>", cspHasher);
 
             if(cspScriptHashes != null || cspStyleHashes != null) {
 
@@ -283,7 +317,7 @@ public final class ResourceMappings {
     }
 
     ///..
-    private String calculateCspHashes(final Path path, final String startPattern, final String endPattern, final MessageDigest digester)
+    private String calculateCspHashes(final Path path, final String startPattern, final String endPattern, final MessageDigest cspHasher)
     throws IOException, IllegalArgumentException {
 
         final String html = Files.readString(path);
@@ -316,7 +350,7 @@ public final class ResourceMappings {
                 }
 
                 hashes.append("'sha256-");
-                hashes.append(Base64.getEncoder().encode(digester.digest(buffer.toString().getBytes(StandardCharsets.UTF_8))));
+                hashes.append(Base64.getEncoder().encode(cspHasher.digest(buffer.toString().getBytes(StandardCharsets.UTF_8))));
                 hashes.append("' ");
             }
 

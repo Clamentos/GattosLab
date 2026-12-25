@@ -42,17 +42,17 @@ public final class ApplicationProperties {
     public static final char KEY_VALUE_SEPARATOR = '@';
     public static final char LOG_SQUASH_COUNTS_CHAR = '#';
     public static final String FINGERPRINT_SEPARATOR = " >> ";
-    public static final String EXCHANGE_STRING_SEPARATOR = " >> ";
 
     ///..
     public static final Duration ACCEPTORS_SHUTDOWN_TIMEOUT = Duration.ofSeconds(2);
     public static final Duration CONNECTIONS_TRACKER_SHUTDOWN_TIMEOUT = Duration.ofSeconds(2);
     public static final Duration LOGGER_SHUTDOWN_TIMEOUT = Duration.ofSeconds(2);
-    public static final Duration SCHEDULER_SHUTDOWN_TIMEOUT = Duration.ofSeconds(4);
+    public static final Duration SCHEDULER_SHUTDOWN_TIMEOUT = Duration.ofSeconds(2);
+    public static final Duration MAX_SCHEDULER_SHUTDOWN_TIMEOUT = Duration.ofSeconds(10);
 
     ///..
     public static final Duration LOG_SIPHON_DRAIN_TASK_POLL_PERIOD = Duration.ofSeconds(5);
-    public static final Duration SCHEDULER_POLL_PERIOD = Duration.ofMillis(100);
+    public static final Duration SCHEDULER_POLL_PERIOD = Duration.ofMillis(50);
     public static final Duration SOCKET_SWEEPER_POLL_PERIOD = Duration.ofSeconds(5);
 
     ///..
@@ -73,11 +73,6 @@ public final class ApplicationProperties {
 
     ///..
     public static final String UNKNOWN_LOGGER_PLACEHOLDER = "UNKNOWN_LOGGER";
-    public static final String UNKNOWN_METHOD_PLACEHOLDER = "UNKNOWN_METHOD";
-    public static final String EXCHANGE_LOG_REDACTED_VALUE = "<redacted>";
-
-    ///..
-    public static final int RESOURCES_SUBPATH_INDEX = 3;
 
     ///..
     public static final int MAX_OBSERVABILITY_POLL_ATTEMPTS = 1000;
@@ -146,6 +141,12 @@ public final class ApplicationProperties {
         HttpHeader.CACHE_CONTROL, "max-age=" + Duration.ofDays(7).toSeconds() + ", public"
     );
 
+    public static final Map<HttpHeader, String> GZIP_DOWNLOAD_HEADERS = Map.of(
+
+        HttpHeader.CONTENT_ENCODING, "gzip",
+        HttpHeader.CONTENT_DISPOSITION, "attachment"
+    );
+
     public static final Map<HttpHeader, String> CORS_HEADERS = Map.of(
 
         HttpHeader.ACCESS_CONTROL_ALLOW_METHODS, Arrays.stream(HttpMethod.values()).map(HttpMethod::name).collect(Collectors.joining(", ")),
@@ -186,7 +187,9 @@ public final class ApplicationProperties {
     private final Path ipv6BlocklistPath;
 
     ///..
+    private final int resourcesSubpathIndex;
     private final String diskBasedResourcesPathPrefix;
+    private final String downloadBasedResourcesPathPrefix;
     private final Duration observabilityRetention;
 
     ///..
@@ -199,8 +202,11 @@ public final class ApplicationProperties {
     private final String serverRegenerationCron;
     private final String blocklistGenerationCron;
 
+    ///..
+    private final Map<Path, Path> buildResourceMappings;
+
     ///
-    public ApplicationProperties() throws IOException, IllegalArgumentException {
+    public ApplicationProperties(final boolean isBuilding) throws IOException, IllegalArgumentException {
 
         final Properties properties = new Properties();
 
@@ -237,7 +243,11 @@ public final class ApplicationProperties {
         this.ipv4BlocklistPath = Path.of(this.resolveProperty(properties, "ipv4BlocklistPath", String.class, false));
         this.ipv6BlocklistPath = Path.of(this.resolveProperty(properties, "ipv6BlocklistPath", String.class, false));
 
+        this.resourcesSubpathIndex = this.resolveProperty(properties, "resourcesSubpathIndex", Integer.class, false);
+        if(this.resourcesSubpathIndex < 0) throw new IllegalArgumentException("Resources subpath index must be positive");
+
         this.diskBasedResourcesPathPrefix = this.resolveProperty(properties, "diskBasedResourcesPathPrefix", String.class, true);
+        this.downloadBasedResourcesPathPrefix = this.resolveProperty(properties, "downloadBasedResourcesPathPrefix", String.class, true);
 
         final int observabilityRetentionDays = this.resolveProperty(properties, "observabilityRetentionDays", Integer.class, false);
         if(observabilityRetentionDays <= 0) throw new IllegalArgumentException("Observability retention days must be greater than 0");
@@ -251,44 +261,53 @@ public final class ApplicationProperties {
         this.observabilityRetentionCron = this.resolveProperty(properties, "observabilityRetentionCron", String.class, false);
         this.serverRegenerationCron = this.resolveProperty(properties, "serverRegenerationCron", String.class, false);
         this.blocklistGenerationCron = this.resolveProperty(properties, "blocklistGenerationCron", String.class, false);
+
+        if(isBuilding) {
+
+            this.buildResourceMappings = new HashMap<>();
+
+            for(final String mapping : this.parseSet(this.resolveProperty(properties, "buildResourceMappings", String.class, false))) {
+
+                final List<String> keyValue = GenericUtils.fastSplit(mapping, FIELD_SEPARATOR);
+                this.buildResourceMappings.put(Path.of(keyValue.get(0)), Path.of(keyValue.get(1)));
+            }
+        }
+
+        else {
+
+            this.buildResourceMappings = null;
+        }
     }
 
     ///
-    private <T> T resolveProperty(
-
-        final Properties properties,
-        final String propertyName,
-        final Class<T> clazz,
-        final boolean isEmptyAllowed
-
-    ) throws ClassCastException, IOException, IllegalArgumentException {
+    private <T> T resolveProperty(final Properties properties, final String propertyName, final Class<T> clazz, final boolean isEmptyLegal)
+    throws ClassCastException, IOException, IllegalArgumentException {
 
         String propertyValue = properties.getProperty(propertyName);
 
-        this.validateProperty(propertyValue, propertyName, isEmptyAllowed);
+        this.validateProperty(propertyValue, propertyName, isEmptyLegal);
         if(propertyValue.isEmpty()) return this.cast(null, clazz, true);
 
         if(propertyValue.charAt(0) == '$') {
 
             propertyValue = Files.readString(Path.of(System.getenv("CREDENTIALS_DIRECTORY"), propertyValue.substring(1)));
-            this.validateProperty(propertyValue, propertyName, isEmptyAllowed);
+            this.validateProperty(propertyValue, propertyName, isEmptyLegal);
         }
 
         return this.cast(propertyValue, clazz, false);
     }
 
     ///..
-    private void validateProperty(final String propertyValue, final String propertyName, final boolean isEmptyAllowed)
-    throws IllegalArgumentException {
+    private void validateProperty(final String propertyValue, final String propertyName, final boolean isEmptyLegal) throws IllegalArgumentException {
 
         if(propertyValue == null) throw new IllegalArgumentException("The property '" + propertyName + "' must be defined");
-        if(!isEmptyAllowed && propertyValue.isEmpty()) throw new IllegalArgumentException("The property '" + propertyName + "' cannot be empty");
+        if(!isEmptyLegal && propertyValue.isEmpty()) throw new IllegalArgumentException("The property '" + propertyName + "' cannot be empty");
     }
 
     ///..
     private Set<Pair<String, Integer>> parseServers(final String data) throws IllegalArgumentException {
 
-        if(data == null || data.isEmpty()) throw new IllegalArgumentException("Defined servers must be at least 1 site and 1 dashboard");
+        if(data == null || data.isEmpty()) throw new IllegalArgumentException("Must define at least 1 public and 1 private servers");
 
         final List<String> splits = GenericUtils.fastSplit(data, ARRAY_SEPARATOR);
         final int length = splits.size();
@@ -297,7 +316,7 @@ public final class ApplicationProperties {
         for(int i = 0; i < length; i++) {
 
             final List<String> components = GenericUtils.fastSplit(splits.get(i), FIELD_SEPARATOR);
-            if(components.size() != 2) throw new IllegalArgumentException("Servers must be composed of an IP and port");
+            if(components.size() != 2) throw new IllegalArgumentException("A server must be composed of an IP and port");
 
             addresses.add(new Pair<>(components.get(0), this.parseAndValidatePort(components.get(1))));
         }
@@ -318,16 +337,16 @@ public final class ApplicationProperties {
         for(int i = 0; i < length; i++) {
 
             final List<String> components = GenericUtils.fastSplit(splits.get(i), FIELD_SEPARATOR);
-            if(components.size() != 4) throw new IllegalArgumentException("Public HTTP proxies must be composed of 4 components");
+            if(components.size() != 4) throw new IllegalArgumentException("Public HTTP proxies must have 4 components");
 
             final int keepAliveDuration = Integer.parseInt(components.get(3));
-            if(keepAliveDuration < 0) throw new IllegalArgumentException("HTTP proxy keep alive duration cannot be negative");
+            if(keepAliveDuration < 0) throw new IllegalArgumentException("Public HTTP proxy keep alive duration cannot be negative");
 
             proxies.add(new HttpProxy(
 
-                components.get(0),
                 new Pair<>(components.get(1), this.parseAndValidatePort(components.get(2))),
-                keepAliveDuration / pollMillis
+                keepAliveDuration / pollMillis,
+                components.get(0)
             ));
         }
 
@@ -347,16 +366,16 @@ public final class ApplicationProperties {
         for(int i = 0; i < length; i++) {
 
             final List<String> components = GenericUtils.fastSplit(splits.get(i), FIELD_SEPARATOR);
-            if(components.size() != 5) throw new IllegalArgumentException("Private HTTP proxies must be composed of 5 components");
+            if(components.size() != 5) throw new IllegalArgumentException("Private HTTP proxies must have 5 components");
 
             final int keepAliveDuration = Integer.parseInt(components.get(3));
-            if(keepAliveDuration < 0) throw new IllegalArgumentException("HTTP proxy keep alive duration cannot be negative");
+            if(keepAliveDuration < 0) throw new IllegalArgumentException("Private HTTP proxy keep alive duration cannot be negative");
 
             proxies.add(new HttpProxy(
 
-                components.get(0),
                 new Pair<>(components.get(1), this.parseAndValidatePort(components.get(2))),
                 keepAliveDuration / pollMillis,
+                components.get(0),
                 Boolean.parseBoolean(components.get(4))
             ));
         }
@@ -373,12 +392,11 @@ public final class ApplicationProperties {
         final int length = splits.size();
         final Set<RawProxy> proxies = HashSet.newHashSet(length);
         final int pollMillis = (int)ApplicationProperties.SOCKET_SWEEPER_POLL_PERIOD.toMillis();
-        
 
         for(int i = 0; i < length; i++) {
 
             final List<String> components = GenericUtils.fastSplit(splits.get(i), FIELD_SEPARATOR);
-            if(components.size() != 6) throw new IllegalArgumentException("TCP proxies must be composed of 6 components");
+            if(components.size() != 6) throw new IllegalArgumentException("TCP proxies must have 6 components");
 
             final int keepAliveDuration = Integer.parseInt(components.get(4));
             if(keepAliveDuration < 0) throw new IllegalArgumentException("TCP proxy keep alive duration cannot be negative");
@@ -387,8 +405,8 @@ public final class ApplicationProperties {
 
                 new Pair<>(components.get(0), this.parseAndValidatePort(components.get(1))),
                 new Pair<>(components.get(2), this.parseAndValidatePort(components.get(3))),
-                keepAliveDuration / pollMillis,
-                Boolean.parseBoolean(components.get(5))
+                Boolean.parseBoolean(components.get(5)),
+                keepAliveDuration / pollMillis
             ));
         }
 
@@ -399,7 +417,7 @@ public final class ApplicationProperties {
     private int parseAndValidatePort(final String value) throws IllegalArgumentException {
 
         final int port = Integer.parseInt(value);
-        if(port < 0 || port > 65535) throw new IllegalArgumentException("Invalid port number '" + port + "'");
+        if(port < 0 || port > 65535) throw new IllegalArgumentException("Invalid port number " + port);
 
         return port;
     }

@@ -4,6 +4,7 @@ package io.github.clamentos.gattoslab.server.tunnel;
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.configuration.components.RawProxy;
 import io.github.clamentos.gattoslab.datastructures.Pair;
+import io.github.clamentos.gattoslab.exceptions.HandlingException;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.server.Server;
 import io.github.clamentos.gattoslab.server.components.SocketReader;
@@ -28,13 +29,8 @@ public final class TunnelServer extends Server {
     private final Thread[] acceptors;
 
     ///
-    public TunnelServer(
-
-        final ConnectionsTracker connectionsTracker,
-        final ApplicationProperties applicationProperties,
-        final SSLContext sslContext
-
-    ) throws IOException {
+    public TunnelServer(final ApplicationProperties applicationProperties, final ConnectionsTracker connectionsTracker, final SSLContext sslContext)
+    throws IOException {
 
         super(new Logger(), connectionsTracker);
         this.acceptors = this.createAcceptors(sslContext, applicationProperties.getTcpServers());
@@ -65,7 +61,7 @@ public final class TunnelServer extends Server {
         final int keepAliveDuration
     ) {
 
-        while(!super.isClosed.get()) {
+        while(!super.isClosed()) {
 
             try {
 
@@ -82,6 +78,16 @@ public final class TunnelServer extends Server {
 
                 super.connectionsTracker.logException(exc);
             }
+        }
+
+        try {
+
+            serverSocket.close();
+        }
+
+        catch(final IOException exc) {
+
+            super.logger.error("Could not close server socket", exc);
         }
     }
 
@@ -113,19 +119,13 @@ public final class TunnelServer extends Server {
             proxyConnection.setTcpNoDelay(ApplicationProperties.SOCKET_TCP_NO_DELAY);
             proxyConnection.setSoTimeout(keepAliveDuration);
 
-            tcpTransmitter = GenericUtils.spawnVirtualThread(
-
-                "gattos-lab-tcp-proxy-to-client-worker",
-                () -> this.tcpProxyToClient(connection, proxyConnection)
-            );
-
+            tcpTransmitter = GenericUtils.spawnVirtualThread("gattos-lab-tcp-proxy-to-client-worker", () -> this.tcpProxyToClient(connection, proxyConnection));
             buffer = super.connectionsTracker.aquireBuffer(BufferType.TCP_PROXY);
-            final SocketReader reader = new SocketReader(client.getInputStream(), buffer, Long.MAX_VALUE);
 
-            reader.transferTo(proxyConnection.getOutputStream(), Long.MAX_VALUE);
+            new SocketReader(client.getInputStream(), buffer).transferTo(proxyConnection.getOutputStream());
         }
 
-        catch(final IOException | RuntimeException exc) {
+        catch(final HandlingException | IOException | RuntimeException exc) {
 
             if(connection.getAge() > 0) this.connectionsTracker.logException(exc);
         }
@@ -155,11 +155,10 @@ public final class TunnelServer extends Server {
 
         try {
 
-            final SocketReader reader = new SocketReader(proxyConnection.getInputStream(), buffer, Long.MAX_VALUE);
-            reader.transferTo(client.getSocket().getOutputStream(), Long.MAX_VALUE);
+            new SocketReader(proxyConnection.getInputStream(), buffer).transferTo(client.getSocket().getOutputStream());
         }
 
-        catch(final IOException | RuntimeException exc) {
+        catch(final HandlingException | IOException | RuntimeException exc) {
 
             if(client.getAge() > 0) this.connectionsTracker.logException(exc);
         }
@@ -175,7 +174,7 @@ public final class TunnelServer extends Server {
 
         for(final RawProxy proxy : proxies) {
 
-            final ServerSocket serverSocket = super.createServerSocket(sslContext, proxy.getListeningAddress(), proxy.isSsl());
+            final ServerSocket serverSocket = super.createServerSocket(sslContext, proxy.getListeningAddress(), proxy.isDoSslOverride());
 
             final Thread acceptorThread = GenericUtils.spawnVirtualThread(
 

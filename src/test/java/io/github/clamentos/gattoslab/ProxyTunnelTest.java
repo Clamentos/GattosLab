@@ -55,7 +55,10 @@ class ProxyTunnelTest extends ApplicationTests {
 
             try {
 
-                final HttpResponse<byte[]> response = exchange(18082, "/hello", HttpMethod.GET, sessionHeaders(sessionId));
+                final Map<String, String> headers = sessionHeaders(sessionId);
+                headers.put("Host", HOST + ":" + 18082);
+
+                final HttpResponse<byte[]> response = exchange(DASHBOARD_PORT, "/hello", HttpMethod.GET, headers);
 
                 assertEquals(HttpStatus.OK.getCode(), response.statusCode());
                 assertEquals("proxied-ok", new String(response.body(), StandardCharsets.ISO_8859_1));
@@ -94,7 +97,7 @@ class ProxyTunnelTest extends ApplicationTests {
             });
 
             destination.start();
-            final HttpResponse<byte[]> response = exchange(18082, "/hello", HttpMethod.GET, Map.of());
+            final HttpResponse<byte[]> response = exchange(DASHBOARD_PORT, "/hello", HttpMethod.GET, Map.of("Host", HOST + ":" + 18082));
 
             assertEquals(HttpStatus.SEE_OTHER.getCode(), response.statusCode());
             assertEquals(ApplicationProperties.LOGIN_PATH, response.headers().firstValue("Location").orElse(null));

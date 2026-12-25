@@ -55,11 +55,7 @@ public enum MimeType {
     WAV("audio/wav");
 
     ///.
-    private static final Map<String, MimeType> MAPPINGS = Arrays.stream(MimeType.values()).collect(Collectors.toMap(
-
-        MimeType::name,
-        Function.identity()
-    ));
+    private static final Map<String, MimeType> MAPPINGS = Arrays.stream(MimeType.values()).collect(Collectors.toMap(MimeType::name, Function.identity()));
 
     ///.
     private final String responseValue;

@@ -26,6 +26,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -100,7 +101,7 @@ public abstract class ApplicationTests {
         return HTTP_CLIENT.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
     }
 
-    ///
+    ///..
     protected static byte[] rawRequest(final int port, final byte[] requestBytes) throws IOException {
 
         try(final Socket socket = new Socket()) {
@@ -203,7 +204,10 @@ public abstract class ApplicationTests {
     ///..
     protected static Map<String, String> sessionHeaders(final String sessionId) {
 
-        return Map.of("Cookie", ApplicationProperties.SESSION_COOKIE_NAME + sessionId);
+        final Map<String, String> headers = new HashMap<>();
+        headers.put("Cookie", ApplicationProperties.SESSION_COOKIE_NAME + sessionId);
+
+        return headers;
     }
 
     ///..
@@ -244,7 +248,7 @@ public abstract class ApplicationTests {
         final HttpResponse<?> response = exchange(SITE_PORT, ApplicationProperties.HOMEPAGE_PATH, HttpMethod.GET, Map.of());
 
         assertEquals(HttpStatus.OK.getCode(), response.statusCode());
-        checkHeadersForContent(response);
+        checkHeadersForContent(response, true);
     }
 
     ///..
@@ -265,14 +269,15 @@ public abstract class ApplicationTests {
     }
 
     ///..
-    protected static void checkHeadersForContent(final HttpResponse<?> response) {
+    protected static void checkHeadersForContent(final HttpResponse<?> response, final boolean checkCache) {
 
         assertFalse(response.headers().firstValue("Date").isEmpty());
-        assertEquals("max-age=" + Duration.ofDays(7).toSeconds() + ", public", response.headers().firstValue("Cache-Control").orElse(null));
         assertEquals("SAMEORIGIN", response.headers().firstValue("X-Frame-Options").orElse(null));
         assertEquals("nosniff", response.headers().firstValue("X-Content-Type-Options").orElse(null));
         assertEquals("max-age=63072000; includeSubDomains", response.headers().firstValue("Strict-Transport-Security").orElse(null));
         assertEquals("gzip", response.headers().firstValue("Content-Encoding").orElse(null));
+
+        if(checkCache) assertEquals("max-age=" + Duration.ofDays(7).toSeconds() + ", public", response.headers().firstValue("Cache-Control").orElse(null));
     }
 
     ///.

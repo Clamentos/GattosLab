@@ -4,13 +4,12 @@ package io.github.clamentos.gattoslab.observability.logging;
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.datastructures.FastAtomicCounter;
 import io.github.clamentos.gattoslab.datastructures.MutableString;
+import io.github.clamentos.gattoslab.datastructures.OneTimeCloseable;
 import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.scheduling.BatchScheduler;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
-import java.io.Closeable;
-import java.lang.StackWalker.StackFrame;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -19,17 +18,17 @@ import java.util.Map.Entry;
 import java.util.concurrent.ConcurrentHashMap;
 
 ///
-public class SquashingLogger implements Closeable {
+public class SquashingLogger extends OneTimeCloseable {
 
     ///
     private final Logger logger;
 
     ///..
-    private final Map<Pair<String, String>, Pair<FastAtomicCounter, Long>> events;
+    private final Map<String, Pair<FastAtomicCounter, Long>> events;
     private final DateTimeFormatter dateTimeFormatter;
 
     ///
-    public SquashingLogger(final BatchScheduler batchScheduler, final ApplicationProperties applicationProperties) {
+    public SquashingLogger(final ApplicationProperties applicationProperties, final BatchScheduler batchScheduler) {
 
         this.logger = new Logger();
 
@@ -42,18 +41,12 @@ public class SquashingLogger implements Closeable {
     ///
     public void warning(final String key) {
 
-        final Pair<FastAtomicCounter, Long> data = this.events.computeIfAbsent(
-
-            new Pair<>(key, this.getCallerMethod()),
-            _ -> new Pair<>(new FastAtomicCounter(), System.currentTimeMillis())
-        );
-
-        data.getA().increment();
+        this.events.computeIfAbsent(key, _ -> new Pair<>(new FastAtomicCounter(), System.currentTimeMillis())).getA().increment();
     }
 
-    ///..
+    ///.
     @Override
-    public void close() {
+    protected void doClose() {
 
         this.logger.info("Begin shutdown...");
         this.logTask(0);
@@ -61,33 +54,18 @@ public class SquashingLogger implements Closeable {
     }
 
     ///.
-    private String getCallerMethod() {
-
-        return StackWalker.getInstance().walk(frames -> frames
-
-            .skip(2)
-            .findFirst()
-            .map(StackFrame::getMethodName)
-            .orElse(ApplicationProperties.UNKNOWN_METHOD_PLACEHOLDER)
-        );
-    }
-
-    ///..
     private void logTask(final long now) {
 
-        final MutableString mutableString = new MutableString(128);
+        final MutableString mutableString = new MutableString(256);
 
-        for(final Entry<Pair<String, String>, Pair<FastAtomicCounter, Long>> event : this.events.entrySet()) {
+        for(final Entry<String, Pair<FastAtomicCounter, Long>> event : this.events.entrySet()) {
 
-            final Pair<String, String> eventKey = event.getKey();
-            final String messageTemplate = eventKey.getA();
-            final int messageTemplateLength = messageTemplate.length();
-
-            this.events.remove(eventKey);
+            final String eventKey = event.getKey();
+            final int messageTemplateLength = eventKey.length();
 
             for(int i = 0; i < messageTemplateLength; i++) {
 
-                final char currentChar = messageTemplate.charAt(i);
+                final char currentChar = eventKey.charAt(i);
 
                 if(currentChar == ApplicationProperties.LOG_SQUASH_COUNTS_CHAR) mutableString.append(Long.toString(event.getValue().getA().get()));
                 else mutableString.append(currentChar);
@@ -99,7 +77,9 @@ public class SquashingLogger implements Closeable {
             mutableString.append(this.dateTimeFormatter.format(firstEventDate));
             mutableString.append(')');
 
-            this.logger.warning(mutableString.toString(), eventKey.getB());
+            this.logger.warning(mutableString.toString());
+
+            this.events.remove(eventKey);
             mutableString.clear();
         }
     }

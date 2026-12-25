@@ -41,7 +41,7 @@ public final class SessionService {
     private final AtomicInteger sessionCounter;
 
     ///..
-    private final Random randomness;
+    private final Random random;
 
     ///..
     private final byte[] loginPasswordHash;
@@ -50,13 +50,8 @@ public final class SessionService {
     private final Map<SecurityFailure, Pair<SecurityFailure, Long>> failuresCache;
 
     ///..
-    public SessionService(
-
-        final SquashingLogger squashingLogger,
-        final ApplicationProperties applicationProperties,
-        final BatchScheduler batchScheduler
-
-    ) throws NoSuchAlgorithmException {
+    public SessionService(final ApplicationProperties applicationProperties, final BatchScheduler batchScheduler, final SquashingLogger squashingLogger)
+    throws NoSuchAlgorithmException {
 
         this.logger = new Logger();
         this.squashingLogger = squashingLogger;
@@ -64,7 +59,7 @@ public final class SessionService {
         this.sessions = new ConcurrentHashMap<>();
         this.sessionCounter = new AtomicInteger();
 
-        this.randomness = SecureRandom.getInstanceStrong();
+        this.random = SecureRandom.getInstanceStrong();
 
         this.loginPasswordHash = HexFormat.of().parseHex(applicationProperties.getLoginPasswordHash());
         this.cookieProperties = applicationProperties.getCookieProperties();
@@ -95,11 +90,7 @@ public final class SessionService {
             return this.failuresCache.get(SecurityFailure.INCORRECT_PASSWORD);
         }
 
-        final int currentSessionCount = this.sessionCounter.getAndUpdate((currentValue -> Math.min(
-
-            currentValue + 1,
-            ApplicationProperties.MAX_SESSIONS
-        )));
+        final int currentSessionCount = GenericUtils.saturatedAdd(this.sessionCounter, ApplicationProperties.MAX_SESSIONS);
 
         if(currentSessionCount >= ApplicationProperties.MAX_SESSIONS) {
 
@@ -110,7 +101,7 @@ public final class SessionService {
         final long sessionExpiration = System.currentTimeMillis() + this.sessionDurationMillis;
         final byte[] sessionId = new byte[ApplicationProperties.SESSION_ID_SIZE];
 
-        this.randomness.nextBytes(sessionId);
+        this.random.nextBytes(sessionId);
 
         final Session session = new Session(
 

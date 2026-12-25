@@ -20,7 +20,7 @@ public final class HttpProxy extends RawProxy {
     private final boolean isAuthenticated;
 
     ///
-    public HttpProxy(final String domain, final Pair<String, Integer> destinationAddress, final int age) {
+    public HttpProxy(final Pair<String, Integer> destinationAddress, final int age, final String domain) {
 
         super(destinationAddress, age);
 
@@ -29,13 +29,7 @@ public final class HttpProxy extends RawProxy {
     }
 
     ///..
-    public HttpProxy(
-
-        final String domain,
-        final Pair<String, Integer> destinationAddress,
-        final int age,
-        final boolean isAuthenticated
-    ) {
+    public HttpProxy(final Pair<String, Integer> destinationAddress, final int age, final String domain, final boolean isAuthenticated) {
 
         super(destinationAddress, age);
 

@@ -17,7 +17,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,37 +62,33 @@ public final class ObservabilityDirectory<T extends Entity> {
     }
 
     ///
-    public void write(final List<T> entities, final boolean doSort) throws IOException {
+    public void write(final List<T> entities) throws IOException {
 
         final int length = entities.size();
-        final Map<Long, List<T>> entitiesByTheHour = HashMap.newHashMap(2);
 
-        for(int i = 0; i < length; i++) {
+        if(length > 1) {
 
-            final T entity = entities.get(i);
-            final long timestamp = entity.getTimestamp();
+            final Map<Long, List<T>> entitiesByTheHour = HashMap.newHashMap(2);
 
-            entitiesByTheHour
+            for(int i = 0; i < length; i++) {
 
-                .computeIfAbsent(timestamp - (timestamp % 3_600_000), _ -> doSort ? new TemporalList<>() : new ArrayList<>())
-                .add(entity)
-            ;
+                final T entity = entities.get(i);
+                final long timestamp = entity.getTimestamp();
+
+                entitiesByTheHour.computeIfAbsent(timestamp - (timestamp % 3_600_000), _ -> new TemporalList<>()).add(entity);
+            }
+
+            for(final Entry<Long, List<T>> entry : entitiesByTheHour.entrySet()) {
+
+                final List<T> groupedEntities = entry.getValue();
+                this.write(groupedEntities, LocalDateTime.ofInstant(Instant.ofEpochMilli(entry.getKey()), GenericUtils.DEFAULT_ZONE_ID));
+            }
         }
 
-        for(final Entry<Long, List<T>> entry : entitiesByTheHour.entrySet()) {
+        else {
 
-            final LocalDateTime window = LocalDateTime.ofInstant(Instant.ofEpochMilli(entry.getKey()), GenericUtils.DEFAULT_ZONE_ID);
-            final List<T> groupedEntities = entry.getValue();
-            final int groupedEntitiesLength = groupedEntities.size();
-
-            try(final StreamWriter writer = this.openForWrite(window)) {
-
-                for(int i = 0; i < groupedEntitiesLength; i++) {
-
-                    groupedEntities.get(i).stream(writer);
-                    writer.write('\n');
-                }
-            }
+            final long timestamp = entities.get(0).getTimestamp();
+            this.write(entities, LocalDateTime.ofInstant(Instant.ofEpochMilli(timestamp), GenericUtils.DEFAULT_ZONE_ID));
         }
     }
 
@@ -122,10 +117,30 @@ public final class ObservabilityDirectory<T extends Entity> {
     ///..
     public Path composePath(final LocalDateTime dateTime) {
 
-        return Path.of(this.directory.toString(), this.name + dateTime.toString().substring(0, 13) + this.extension);
+        final String month = dateTime.getMonthValue() < 10 ? ("0" + dateTime.getMonthValue()) : Integer.toString(dateTime.getMonthValue());
+        final String day = dateTime.getDayOfMonth() < 10 ? ("0" + dateTime.getDayOfMonth()) : Integer.toString(dateTime.getDayOfMonth());
+        final String hour = dateTime.getHour() < 10 ? ("0" + dateTime.getHour()) : Integer.toString(dateTime.getHour());
+
+        final String date = dateTime.getYear() + "-" + month + "-" + day + "T" + hour;
+        return Path.of(this.directory.toString(), this.name + date + this.extension);
     }
 
     ///.
+    private void write(final List<T> entities, final LocalDateTime window) throws IOException {
+
+        final int length = entities.size();
+
+        try(final StreamWriter writer = this.openForWrite(window)) {
+
+            for(int i = 0; i < length; i++) {
+
+                entities.get(i).stream(writer);
+                writer.write('\n');
+            }
+        }
+    }
+
+    ///..
     private int delete(final Path file) {
 
         try {
@@ -136,7 +151,7 @@ public final class ObservabilityDirectory<T extends Entity> {
 
         catch(final IOException exc) {
 
-            final String message = "Could not delete";
+            final String message = "Could not delete file " + file;
 
             if(this.logger != null) this.logger.error(message, exc);
             else LoggerRoot.logStderr(message, exc);

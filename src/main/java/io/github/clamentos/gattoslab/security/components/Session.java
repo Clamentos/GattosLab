@@ -33,7 +33,7 @@ public final class Session implements Streamable {
 
         writer.write(Base64.getEncoder().encode(Hasher.hash(Base64.getDecoder().decode(this.sessionId.getBytes()))));
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
-        writer.write(String.valueOf(this.fingerprint));
+        writer.write(this.fingerprint);
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
         writer.write(Long.toString(this.expiresAt));
     }

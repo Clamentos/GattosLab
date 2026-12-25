@@ -59,8 +59,8 @@ public final class Filter extends Responder {
     ///
     public Filter(
 
-        final ObservabilityService observabilityService,
         final ApplicationProperties applicationProperties,
+        final ObservabilityService observabilityService,
         final SquashingLogger squashingLogger,
         final ResourceMappings resourceMappings,
         final SessionService sessionService,
@@ -135,7 +135,7 @@ public final class Filter extends Responder {
         final Resource resource = isPrivate ? this.resourceMappings.getPrivate(host, uri) : this.resourceMappings.getPublic(host, uri);
 
         if(!this.checkFound(exchange, resource)) return false;
-        if(isPrivate && resource.isAuthenticated()) return this.doAuth(exchange);
+        if(resource.isAuthenticated()) return this.doAuth(exchange);
 
         return true;
     }
@@ -152,16 +152,9 @@ public final class Filter extends Responder {
         if(rateLimitEntry.isRateLimited()) {
 
             this.squashingLogger.warning(GenericUtils.composeMessageForSquash(RATE_LIMITED_MESSAGE, exchange));
+
             exchange.flagForClose();
-
-            super.respond(
-
-                exchange,
-                HttpStatus.TOO_MANY_REQUESTS,
-                ApplicationProperties.RETRY_AFTER_HEADERS,
-                MimeType.TXT,
-                RATE_LIMITED_MESSAGE_BYTES
-            );
+            super.respond(exchange, HttpStatus.TOO_MANY_REQUESTS, ApplicationProperties.RETRY_AFTER_HEADERS, MimeType.TXT, RATE_LIMITED_MESSAGE_BYTES);
 
             return false;
         }

@@ -2,11 +2,11 @@ package io.github.clamentos.gattoslab.datastructures;
 
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
-import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 
 ///..
 import lombok.Getter;
@@ -15,6 +15,10 @@ import lombok.Getter;
 public final class StreamWriter extends OutputStream {
 
     ///
+    private static final byte[] HTTP_END_CHUNK = "0\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1);
+    private static final byte[] HEX_DIGITS = {'0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F'};
+
+    ///.
     @Getter
     private final byte[] buffer;
 
@@ -49,7 +53,7 @@ public final class StreamWriter extends OutputStream {
         this.isHttpChunkedMode = true;
         this.bufferEnd = this.buffer.length - 2;
 
-        final int correction = (32 - Integer.numberOfLeadingZeros(this.bufferEnd - 2) + 3) >>> 2;
+        final int correction = (Integer.SIZE - Integer.numberOfLeadingZeros(this.bufferEnd - 2) + 3) >>> 2;
         final byte[] sizeChunk = this.sizeChunk(this.bufferEnd - 2 - correction);
 
         this.positionStart = sizeChunk.length;
@@ -86,7 +90,7 @@ public final class StreamWriter extends OutputStream {
             this.outputStream.write(this.buffer, 0, this.position);
         }
 
-        this.outputStream.write(GenericUtils.HTTP_END_CHUNK);
+        this.outputStream.write(HTTP_END_CHUNK);
         this.outputStream.flush();
         this.resetArguments();
     }
@@ -221,7 +225,7 @@ public final class StreamWriter extends OutputStream {
 
         do {
 
-            buf[--charPos] = GenericUtils.HEX_DIGITS[val & 0x0F];
+            buf[--charPos] = HEX_DIGITS[val & 0x0F];
             val >>>= 4;
 
         } while(charPos > 0);

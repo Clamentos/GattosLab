@@ -3,9 +3,6 @@ package io.github.clamentos.gattoslab.observability.logging;
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 
-///..
-import java.lang.StackWalker.StackFrame;
-
 ///
 public final class Logger {
 
@@ -33,49 +30,31 @@ public final class Logger {
     public Logger(final String name) {
 
         this.loggerRoot = LoggerRoot.getInstance();
-        this.name = name + '.';
+        this.name = name;
     }
 
     ///
     public void info(final String message) {
 
-        this.loggerRoot.info(this.name + this.getCallerMethod(), message);
+        this.loggerRoot.info(this.name, message);
     }
 
     ///..
     public void warning(final String message) {
 
-        this.loggerRoot.warning(this.name + this.getCallerMethod(), message, null);
-    }
-
-    ///..
-    public void warning(final String message, final String callingMethodOverride) {
-
-        this.loggerRoot.warning(this.name + callingMethodOverride, message, null);
+        this.loggerRoot.warning(this.name, message, null);
     }
 
     ///..
     public void error(final String message) {
 
-        this.loggerRoot.error(this.name + this.getCallerMethod(), message, null);
+        this.loggerRoot.error(this.name, message, null);
     }
 
     ///..
     public void error(final String message, final Throwable exception) {
 
-        this.loggerRoot.error(this.name + this.getCallerMethod(), message, exception);
-    }
-
-    ///.
-    private String getCallerMethod() {
-
-        return StackWalker.getInstance().walk(frames -> frames
-
-            .skip(2)
-            .findFirst()
-            .map(StackFrame::getMethodName)
-            .orElse(ApplicationProperties.UNKNOWN_METHOD_PLACEHOLDER)
-        );
+        this.loggerRoot.error(this.name, message, exception);
     }
 
     ///

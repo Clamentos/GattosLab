@@ -15,25 +15,26 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
 ///
+@SuppressWarnings("unchecked")
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 
 ///
 public final class Hasher {
 
     ///
-    private static final Pair<ReentrantLock, MessageDigest>[] digesters;
+    private static final Pair<ReentrantLock, MessageDigest>[] DIGESTERS;
 
     ///
     static {
 
         final int parallelism = GenericUtils.CPU_THREAD_COUNT;
-        digesters = (Pair<ReentrantLock, MessageDigest>[])Array.newInstance(Pair.class, parallelism);
+        DIGESTERS = (Pair<ReentrantLock, MessageDigest>[])Array.newInstance(Pair.class, parallelism);
 
         try {
 
             for(int i = 0; i < parallelism; i++) {
 
-                digesters[i] = new Pair<>(new ReentrantLock(), MessageDigest.getInstance("SHA3-512"));
+                DIGESTERS[i] = new Pair<>(new ReentrantLock(), MessageDigest.getInstance("SHA3-512"));
             }
         }
 
@@ -47,7 +48,7 @@ public final class Hasher {
     ///
     public static byte[] hash(final byte[] data) {
 
-        final Pair<ReentrantLock, MessageDigest> digester = digesters[(int)Thread.currentThread().threadId() % digesters.length];
+        final Pair<ReentrantLock, MessageDigest> digester = DIGESTERS[(int)Thread.currentThread().threadId() % DIGESTERS.length];
         final ReentrantLock lock = digester.getA();
 
         lock.lock();

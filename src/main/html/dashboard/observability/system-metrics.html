@@ -100,6 +100,15 @@
                 </form>
 
                 <div class = "chart-container">
+                    <button class = "icon-button" id = "chart0-toggle">
+                        <img id = "chart0-icon-down" src = "../images/caret-down.svg" alt = ""/>
+                        <img class = "hidden-element" id = "chart0-icon-up" src = "../images/caret-up.svg" alt = ""/>
+                    </button>
+
+                    <canvas class = "chartjs-canvas" id = "chart0"></canvas>
+                </div>
+
+                <div class = "chart-container">
                     <button class = "icon-button" id = "chart1-toggle">
                         <img id = "chart1-icon-down" src = "../images/caret-down.svg" alt = ""/>
                         <img class = "hidden-element" id = "chart1-icon-up" src = "../images/caret-up.svg" alt = ""/>
@@ -191,6 +200,7 @@
     <script>
         document.getElementById("logout-button").addEventListener("click", () => logout('../login.html'));
         document.getElementById("search-form").addEventListener("submit", () => onSubmitEvent(event));
+        document.getElementById("chart0-toggle").addEventListener("click", () => toggleVisibility('chart0'));
         document.getElementById("chart1-toggle").addEventListener("click", () => toggleVisibility('chart1'));
         document.getElementById("chart2-toggle").addEventListener("click", () => toggleVisibility('chart2'));
         document.getElementById("chart3-toggle").addEventListener("click", () => toggleVisibility('chart3'));

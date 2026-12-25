@@ -27,6 +27,7 @@ public enum HttpStatus {
     UNPROCESSABLE(422, "HTTP/1.1 422 Unprocessable Content\r\n".getBytes(StandardCharsets.ISO_8859_1)),
     TOO_MANY_REQUESTS(429, "HTTP/1.1 429 Too Many Requests\r\n".getBytes(StandardCharsets.ISO_8859_1)),
     INTERNAL_SERVER_ERROR(500, "HTTP/1.1 500 Internal Server Error\r\n".getBytes(StandardCharsets.ISO_8859_1)),
+    NOT_IMPLEMENTED(501, "HTTP/1.1 500 Not Implemented\r\n".getBytes(StandardCharsets.ISO_8859_1)),
     SERVICE_UNAVAILABLE(503, "HTTP/1.1 503 Service Unavailable\r\n".getBytes(StandardCharsets.ISO_8859_1)),
     HTTP_VERSION_NOT_SUPPORTED(505, "HTTP/1.1 505 HTTP Version Not Supported\r\n".getBytes(StandardCharsets.ISO_8859_1)),
 
@@ -54,6 +55,7 @@ public enum HttpStatus {
             case 422: return HttpStatus.UNPROCESSABLE;
             case 429: return HttpStatus.TOO_MANY_REQUESTS;
             case 500: return HttpStatus.INTERNAL_SERVER_ERROR;
+            case 501: return HttpStatus.NOT_IMPLEMENTED;
             case 503: return HttpStatus.SERVICE_UNAVAILABLE;
             case 505: return HttpStatus.HTTP_VERSION_NOT_SUPPORTED;
             case 599: return HttpStatus.TRUNCATED;

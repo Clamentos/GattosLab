@@ -6,8 +6,7 @@ import io.github.clamentos.gattoslab.configuration.components.HttpProxy;
 import io.github.clamentos.gattoslab.configuration.components.RawProxy;
 import io.github.clamentos.gattoslab.datastructures.FastAtomicCounter;
 import io.github.clamentos.gattoslab.datastructures.Pair;
-import io.github.clamentos.gattoslab.exceptions.MalformedExchangeException;
-import io.github.clamentos.gattoslab.exceptions.TransferTooBigException;
+import io.github.clamentos.gattoslab.exceptions.HandlingException;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
@@ -74,7 +73,7 @@ public final class ConnectionsTracker implements Closeable {
     private final int httpServerConnectionAge;
 
     ///
-    public ConnectionsTracker(final SquashingLogger squashingLogger, final ApplicationProperties applicationProperties) {
+    public ConnectionsTracker(final ApplicationProperties applicationProperties, final SquashingLogger squashingLogger) {
 
         this.logger = new Logger();
         this.squashingLogger = squashingLogger;
@@ -112,11 +111,7 @@ public final class ConnectionsTracker implements Closeable {
     ///
     public Connection createConnection(final Socket client, final Pair<String, Integer> listeningAddress) {
 
-        final int currentConnectionCount = this.connectionCounter.getAndUpdate(currentValue -> Math.min(
-
-            currentValue + 1,
-            ApplicationProperties.MAX_CLIENT_SOCKETS
-        ));
+        final int currentConnectionCount = GenericUtils.saturatedAdd(this.connectionCounter, ApplicationProperties.MAX_CLIENT_SOCKETS);
 
         if(currentConnectionCount >= ApplicationProperties.MAX_CLIENT_SOCKETS) {
 
@@ -126,11 +121,11 @@ public final class ConnectionsTracker implements Closeable {
 
         final InetAddress clientAddress = ((InetSocketAddress)client.getRemoteSocketAddress()).getAddress();
 
-        final int currentIpConnectionCount = this.connectionsPerIp
+        final int currentIpConnectionCount = GenericUtils.saturatedAdd(
 
-            .computeIfAbsent(clientAddress, _ -> new AtomicInteger())
-            .getAndUpdate(currentValue -> Math.min(currentValue + 1, ApplicationProperties.MAX_SOCKETS_PER_CLIENT_IP))
-        ;
+            this.connectionsPerIp.computeIfAbsent(clientAddress, _ -> new AtomicInteger()),
+            ApplicationProperties.MAX_SOCKETS_PER_CLIENT_IP
+        );
 
         if(currentIpConnectionCount >= ApplicationProperties.MAX_SOCKETS_PER_CLIENT_IP) {
 
@@ -219,7 +214,7 @@ public final class ConnectionsTracker implements Closeable {
 
         if(!(exc instanceof SocketTimeoutException) && !(exc instanceof SSLException) && !(exc instanceof EOFException)) {
 
-            if(exc instanceof MalformedExchangeException || exc instanceof TransferTooBigException) {
+            if(exc instanceof HandlingException) {
 
                 this.squashingLogger.warning(GenericUtils.composeMessageForSquash(exc.toString()));
             }
@@ -259,6 +254,51 @@ public final class ConnectionsTracker implements Closeable {
     }
 
     ///.
+    private void doClose() {
+
+        final Thread sweeper = this.sweeperReference.get();
+        final String sweeperName = sweeper.getName();
+
+        this.logger.info("Joining '" + sweeperName + "'");
+        sweeper.interrupt();
+
+        try {
+
+            if(!sweeper.join(ApplicationProperties.CONNECTIONS_TRACKER_SHUTDOWN_TIMEOUT)) {
+
+                this.logger.warning("Timed-out while joining '" + sweeperName + "'");
+            }
+        }
+
+        catch(final InterruptedException _) {
+
+            this.logger.error("Interrupted while joining, force quitting");
+            Thread.currentThread().interrupt();
+        }
+
+        this.logger.info("Waiting for connections to finish...");
+        long timeBudget = ApplicationProperties.CONNECTIONS_TRACKER_SHUTDOWN_TIMEOUT.toMillis();
+
+        while(this.connectionCounter.get() > 0 && timeBudget > 0) {
+
+            GenericUtils.silentSleep(SHUTDOWN_POOL_POLL_PERIOD);
+            timeBudget -= SHUTDOWN_POOL_POLL_PERIOD;
+        }
+
+        if(this.connectionCounter.get() > 0) {
+
+            this.logger.info("Closing connections...");
+
+            for(final Connection connection : this.connections.values()) {
+
+                this.closeCloseable(connection);
+            }
+
+            this.logger.info("Connections closed");
+        }
+    }
+
+    ///..
     private void closeCloseable(final Closeable connection) {
 
         try {
@@ -269,46 +309,6 @@ public final class ConnectionsTracker implements Closeable {
         catch(final IOException exc) {
 
             this.logException(exc);
-        }
-    }
-
-    ///..
-    private void doClose() {
-
-        final Thread sweeper = this.sweeperReference.get();
-        final String sweeperName = sweeper.getName();
-
-        try {
-
-            this.logger.info("Joining '" + sweeperName + "'");
-            sweeper.interrupt();
-
-            if(!sweeper.join(ApplicationProperties.CONNECTIONS_TRACKER_SHUTDOWN_TIMEOUT)) {
-
-                this.logger.warning("Timed-out while joining '" + sweeperName + "'");
-            }
-
-            this.logger.info("Waiting for connections to finish...");
-            long timeBudget = ApplicationProperties.CONNECTIONS_TRACKER_SHUTDOWN_TIMEOUT.toMillis();
-
-            while(this.connectionCounter.get() > 0 && timeBudget > 0) {
-
-                Thread.sleep(SHUTDOWN_POOL_POLL_PERIOD);
-                timeBudget -= SHUTDOWN_POOL_POLL_PERIOD;
-            }
-        }
-
-        catch(final InterruptedException _) {
-
-            this.logger.error("Interrupted while joining, force quitting");
-            Thread.currentThread().interrupt();
-        }
-
-        this.logger.info("Closing connections...");
-
-        for(final Connection connection : this.connections.values()) {
-
-            this.closeCloseable(connection);
         }
     }
 
@@ -368,11 +368,7 @@ public final class ConnectionsTracker implements Closeable {
                 ioBufferPoolAge = 0;
             }
 
-            else {
-
-                ioBufferPoolAge += sleepAmount;
-            }
-
+            ioBufferPoolAge += sleepAmount;
             GenericUtils.silentSleep(sleepAmount);
         }
     }

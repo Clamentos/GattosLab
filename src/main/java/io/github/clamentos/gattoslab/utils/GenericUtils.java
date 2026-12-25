@@ -4,10 +4,11 @@ package io.github.clamentos.gattoslab.utils;
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
-import io.github.clamentos.gattoslab.exceptions.MalformedExchangeException;
+import io.github.clamentos.gattoslab.exceptions.Failure;
+import io.github.clamentos.gattoslab.exceptions.HandlingException;
+import io.github.clamentos.gattoslab.observability.logging.LoggerRoot;
 import io.github.clamentos.gattoslab.server.http.handling.components.HttpExchange;
 import io.github.clamentos.gattoslab.server.http.handling.components.HttpHeader;
-import io.github.clamentos.gattoslab.server.http.handling.components.HttpStatus;
 
 ///..
 import java.io.IOException;
@@ -21,8 +22,8 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Map.Entry;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 
 ///..
 import lombok.AccessLevel;
@@ -35,38 +36,18 @@ import lombok.NoArgsConstructor;
 public final class GenericUtils {
 
     ///
-    public static final byte[] NEW_LINE_BYTES = "\r\n".getBytes(StandardCharsets.ISO_8859_1);
-    public static final byte[] NULL_STRING_BYTES = "null".getBytes(StandardCharsets.ISO_8859_1);
-
-    ///..
     public static final ZoneId DEFAULT_ZONE_ID = ZoneId.systemDefault();
-
-    ///..
-    public static final byte[][] IPV4_LOOKUP_TABLE = new byte[256][];
-    public static final byte[][] IPV6_LOOKUP_TABLE = new byte[65536][];
-    public static final byte[] HTTP_END_CHUNK = "0\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1);
-
-    ///..
     public static final long MIN_ISO_DATE_TIMESTAMP = -62_167_222_196_000L;
     public static final long MAX_ISO_DATE_TIMESTAMP = 253_402_297_199_999L;
     public static final int CPU_CACHE_LINE_SIZE_BYTES;
     public static final int CPU_THREAD_COUNT;
 
     ///..
-    public static final byte[] RESPONSE_FOR_MALFORMED = (
-
-        new String(HttpStatus.BAD_REQUEST.getResponseValue()) +
-        GenericUtils.headersToString(ApplicationProperties.CLOSE_CONNECTION_HEADER) +
-        "\r\n"
-
-    ).getBytes(StandardCharsets.ISO_8859_1);
-
-    ///..
-    public static final byte[] HEX_DIGITS = {'0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F'};
-
-    ///..
     private static final OfVirtual OF_VIRTUAL = Thread.ofVirtual();
     private static final String[] DATA_SIZE_UNITS = {"KiB", "MiB"};
+    private static final byte[] NEW_LINE_BYTES = "\r\n".getBytes(StandardCharsets.ISO_8859_1);
+    private static final byte[][] IPV4_LOOKUP_TABLE = new byte[256][];
+    private static final byte[][] IPV6_LOOKUP_TABLE = new byte[65536][];
 
     ///
     static {
@@ -89,8 +70,9 @@ public final class GenericUtils {
             cpuCacheLineSizeBytes = Integer.parseInt(size.trim());
         }
 
-        catch(final IOException _) {
+        catch(final IOException exc) {
 
+            LoggerRoot.logStderr("Could not get CPU cache line size, will use the default of 64B", exc);
             cpuCacheLineSizeBytes = 64;
         }
 
@@ -99,6 +81,12 @@ public final class GenericUtils {
     }
 
     ///
+    public static byte[] getNewLineBytes() {
+
+        return NEW_LINE_BYTES;
+    }
+
+    ///..
     public static String composeFingerprint(final HttpExchange exchange) {
 
         return
@@ -109,6 +97,25 @@ public final class GenericUtils {
             ApplicationProperties.FINGERPRINT_SEPARATOR +
             normalizedForObservability(exchange.getRequestHeaders().get(HttpHeader.USER_AGENT))
         ;
+    }
+
+    ///..
+    public static String composeMessageForSquash(final String prefix, final HttpExchange exchange) {
+
+        return
+
+            prefix + " " +
+            GenericUtils.composeFingerprint(exchange) +
+            ApplicationProperties.FINGERPRINT_SEPARATOR +
+            ApplicationProperties.LOG_SQUASH_COUNTS_CHAR +
+            " times"
+        ;
+    }
+
+    ///..
+    public static String composeMessageForSquash(final String message) {
+
+        return message + " " + ApplicationProperties.LOG_SQUASH_COUNTS_CHAR + " times";
     }
 
     ///..
@@ -139,13 +146,13 @@ public final class GenericUtils {
     ///..
     public static void silentSleep(final long millis) {
 
-        silentSleepInternal(millis, 0);
+        LockSupport.parkNanos(millis * 1_000_000);
     }
 
     ///..
     public static void silentSleepNanos(final int nanos) {
 
-        silentSleepInternal(0, nanos);
+        LockSupport.parkNanos(nanos);
     }
 
     ///..
@@ -190,42 +197,12 @@ public final class GenericUtils {
     }
 
     ///..
-    public static CharSequence normalizedForObservability(final String input) {
-
-        if(input == null || input.isEmpty()) return input;
-
-        final int length = input.length();
-        final MutableString mutableString = new MutableString(length);
-
-        for(int i = 0; i < length; i++) {
-
-            final char currentChar = input.charAt(i);
-
-            switch(currentChar) {
-
-                case '\n': mutableString.append(ApplicationProperties.NEW_LINE_REPLACEMENT); break;
-                case '\r': mutableString.append(ApplicationProperties.CARRIAGE_RETURN_REPLACEMENT); break;
-
-                case '\u0001', '\u0002', ApplicationProperties.FIELD_SEPARATOR:
-
-                    mutableString.append(ApplicationProperties.ILLEGAL_CHAR_REPLACEMENT);
-                
-                break;
-
-                default: mutableString.append(currentChar);
-            }
-        }
-
-        return mutableString;
-    }
-
-    ///..
     public static String formatSize(final long bytes) {
 
         if(bytes < 1024) return bytes + " B";
 
         final int length = DATA_SIZE_UNITS.length - 1;
-        double value = (double)bytes;
+        double value = bytes;
         int unit = -1;
 
         while(value >= 1024 && unit < length) {
@@ -238,41 +215,7 @@ public final class GenericUtils {
     }
 
     ///..
-    public static String composeMessageForSquash(final String prefix, final HttpExchange exchange) {
-
-        return
-
-            prefix + " " +
-            GenericUtils.composeFingerprint(exchange) +
-            ApplicationProperties.EXCHANGE_STRING_SEPARATOR +
-            ApplicationProperties.LOG_SQUASH_COUNTS_CHAR +
-            " times"
-        ;
-    }
-
-    ///..
-    public static String composeMessageForSquash(final String message) {
-
-        return message + " " + ApplicationProperties.LOG_SQUASH_COUNTS_CHAR + " times";
-    }
-
-    ///..
-    public static String headersToString(final Map<HttpHeader, String> headers) {
-
-        final MutableString mutableString = new MutableString(128);
-
-        for(final Entry<HttpHeader, String> header : headers.entrySet()) {
-
-            mutableString.append(header.getKey().getResponseValue());
-            mutableString.append(header.getValue());
-            mutableString.append(NEW_LINE_BYTES);
-        }
-
-        return mutableString.toString();
-    }
-
-    ///..
-    public static String[] splitHeader(final CharSequence rawHeader) throws MalformedExchangeException {
+    public static String[] splitHeader(final CharSequence rawHeader) throws HandlingException {
 
         final String[] header = {null, ""};
         final int length = rawHeader.length();
@@ -299,7 +242,7 @@ public final class GenericUtils {
             i++;
         }
 
-        if(!separatorFound) throw new MalformedExchangeException("Bad header line", RESPONSE_FOR_MALFORMED);
+        if(!separatorFound) throw new HandlingException("Malformed header: separator not found", Failure.BAD_HEADER_LINE);
         if(i == length) return header;
 
         mutableString.clear();
@@ -344,18 +287,40 @@ public final class GenericUtils {
         writer.write(']');
     }
 
+    ///..
+    public static int saturatedAdd(final AtomicInteger counter, final int maxValue) {
+
+        return counter.getAndUpdate(currentValue -> Math.min(currentValue + 1, maxValue));
+    }
+
     ///.
-    private static void silentSleepInternal(final long millis, final int nanos) {
+    private static CharSequence normalizedForObservability(final String input) {
 
-        try {
+        if(input == null || input.isEmpty()) return input;
 
-            Thread.sleep(millis, nanos);
+        final int length = input.length();
+        final MutableString mutableString = new MutableString(length);
+
+        for(int i = 0; i < length; i++) {
+
+            final char currentChar = input.charAt(i);
+
+            switch(currentChar) {
+
+                case '\n': mutableString.append(ApplicationProperties.NEW_LINE_REPLACEMENT); break;
+                case '\r': mutableString.append(ApplicationProperties.CARRIAGE_RETURN_REPLACEMENT); break;
+
+                case '\u0001', '\u0002', ApplicationProperties.FIELD_SEPARATOR:
+
+                    mutableString.append(ApplicationProperties.ILLEGAL_CHAR_REPLACEMENT);
+                
+                break;
+
+                default: mutableString.append(currentChar);
+            }
         }
 
-        catch(final InterruptedException _) {
-
-            Thread.currentThread().interrupt();
-        }
+        return mutableString;
     }
 
     ///

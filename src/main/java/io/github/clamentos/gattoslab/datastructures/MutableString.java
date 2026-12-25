@@ -15,11 +15,7 @@ public final class MutableString implements CharSequence {
 
         for(int i = 0; i < ISO_8859_1_LOWERCASE_LUT.length; i++) {
 
-            if(
-                (i >= 0x41 && i <= 0x5A) ||
-                ((i & 0xFF) >= 0xC0 && (i & 0xFF) <= 0xD6) ||
-                ((i & 0xFF) >= 0xD8 && (i & 0xFF) <= 0xDE)
-            ) {
+            if((i >= 0x41 && i <= 0x5A) || ((i & 0xFF) >= 0xC0 && (i & 0xFF) <= 0xD6) || ((i & 0xFF) >= 0xD8 && (i & 0xFF) <= 0xDE)) {
 
                 ISO_8859_1_LOWERCASE_LUT[i] = (byte)(i + 0x20);
             }

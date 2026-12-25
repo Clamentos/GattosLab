@@ -2,11 +2,9 @@ package io.github.clamentos.gattoslab.observability.metrics.entities.aggregation
 
 ///
 import lombok.Getter;
-import lombok.Setter;
 
 ///
 @Getter
-@Setter
 
 ///
 public final class RequestMetricsAggregationEntity {
@@ -14,6 +12,13 @@ public final class RequestMetricsAggregationEntity {
     ///
     private int count;
     private long latencySum;
+
+    ///
+    public void update(final int latency) {
+
+        this.count++;
+        this.latencySum += latency;
+    }
 
     ///
 }

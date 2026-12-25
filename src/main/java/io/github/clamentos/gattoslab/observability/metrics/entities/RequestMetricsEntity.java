@@ -27,6 +27,7 @@ import lombok.Setter;
 public final class RequestMetricsEntity implements Resettable, Entity {
 
     ///
+    private long id;
     private long timestamp;
     private int latency;
     private String domain;
@@ -51,6 +52,8 @@ public final class RequestMetricsEntity implements Resettable, Entity {
     @Override
     public void stream(final StreamWriter writer) throws IOException {
 
+        writer.write(Long.toString(this.id));
+        writer.write(ApplicationProperties.FIELD_SEPARATOR);
         writer.write(Long.toString(this.timestamp));
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
         writer.write(Integer.toString(this.latency));
@@ -61,11 +64,11 @@ public final class RequestMetricsEntity implements Resettable, Entity {
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
         writer.writeForObservability(String.valueOf(this.userAgent));
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
-        writer.write(Boolean.toString(this.isUnknown));
+        writer.write(this.isUnknown ? 'Y' : 'N');
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
         writer.write(Short.toString(this.httpStatus));
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
-        writer.write(Boolean.toString(this.isUriBad));
+        writer.write(this.isUriBad ? 'Y' : 'N');
         writer.write(ApplicationProperties.FIELD_SEPARATOR);
         GenericUtils.stream(this.remoteIpAddress, writer);
     }

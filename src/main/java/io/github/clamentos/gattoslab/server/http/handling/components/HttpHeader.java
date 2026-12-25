@@ -28,6 +28,7 @@ public enum HttpHeader {
     AUTHORIZATION("Authorization: ".getBytes(StandardCharsets.ISO_8859_1)),
     CACHE_CONTROL("Cache-Control: ".getBytes(StandardCharsets.ISO_8859_1)),
     CLEAR_SITE_DATA("Clear-Site-Data: ".getBytes(StandardCharsets.ISO_8859_1)),
+    CONTENT_DISPOSITION("Content-Disposition: ".getBytes(StandardCharsets.ISO_8859_1)),
     CONTENT_ENCODING("Content-Encoding: ".getBytes(StandardCharsets.ISO_8859_1)),
     CONTENT_LENGTH("Content-Length: ".getBytes(StandardCharsets.ISO_8859_1)),
     CONTENT_SECURITY_POLICY("Content-Security-Policy: ".getBytes(StandardCharsets.ISO_8859_1)),
@@ -88,8 +89,8 @@ public enum HttpHeader {
 
             if(e.getResponseValue() == null) return e.name().toLowerCase(Locale.US).replace('_', '-');
 
-            final String temp = new String(e.getResponseValue(), StandardCharsets.ISO_8859_1).toLowerCase(Locale.US);
-            return temp.substring(0, temp.length() - 2);
+            final String key = new String(e.getResponseValue(), StandardCharsets.ISO_8859_1).toLowerCase(Locale.US);
+            return key.substring(0, key.length() - 2);
         },
 
         Function.identity()

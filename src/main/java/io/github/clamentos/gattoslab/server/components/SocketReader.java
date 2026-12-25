@@ -3,8 +3,8 @@ package io.github.clamentos.gattoslab.server.components;
 ///
 import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
-import io.github.clamentos.gattoslab.exceptions.MalformedExchangeException;
-import io.github.clamentos.gattoslab.exceptions.TransferTooBigException;
+import io.github.clamentos.gattoslab.exceptions.Failure;
+import io.github.clamentos.gattoslab.exceptions.HandlingException;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
@@ -30,7 +30,7 @@ public final class SocketReader {
     private final InputStream inputStream;
 
     ///..
-    private final long maximumTransferSize;
+    private final long maxTransferSize;
 
     ///..
     private long maxAllowedBytes;
@@ -38,20 +38,26 @@ public final class SocketReader {
     private int position;
 
     ///
-    public SocketReader(final InputStream inputStream, final byte[] buffer, final long maximumTransferSize) {
+    public SocketReader(final InputStream inputStream, final byte[] buffer) {
+
+        this(inputStream, buffer, Long.MAX_VALUE);
+    }
+
+    ///..
+    public SocketReader(final InputStream inputStream, final byte[] buffer, final long maxTransferSize) {
 
         this.buffer = buffer;
         this.inputStream = inputStream;
 
-        this.maximumTransferSize = maximumTransferSize;
+        this.maxTransferSize = maxTransferSize;
 
-        this.maxAllowedBytes = maximumTransferSize;
+        this.maxAllowedBytes = maxTransferSize;
         this.usableBytes = 0;
         this.position = 0;
     }
 
     ///
-    public void readLine(final MutableString mutableString) throws IOException {
+    public void readLine(final MutableString mutableString) throws HandlingException, IOException {
 
         boolean crFound = false;
         mutableString.clear();
@@ -82,7 +88,13 @@ public final class SocketReader {
     }
 
     ///..
-    public void transferTo(final OutputStream outputStream, final long amount) throws IOException {
+    public void transferTo(final OutputStream outputStream) throws HandlingException, IOException {
+
+        this.transferTo(outputStream, Long.MAX_VALUE);
+    }
+
+    ///..
+    public void transferTo(final OutputStream outputStream, final long amount) throws HandlingException, IOException {
 
         long remaining = amount;
 
@@ -96,7 +108,7 @@ public final class SocketReader {
     }
 
     ///..
-    public void transferToChunked(final StreamWriter writer) throws IOException {
+    public void transferToChunked(final StreamWriter writer) throws HandlingException, IOException {
 
         final MutableString lineBuffer = new MutableString(256);
 
@@ -105,15 +117,15 @@ public final class SocketReader {
             this.readLine(lineBuffer);
 
             writer.write(lineBuffer);
-            writer.write(GenericUtils.NEW_LINE_BYTES);
+            writer.write(GenericUtils.getNewLineBytes());
 
             final long chunkSize = this.parseChunkSize(lineBuffer);
-            if(chunkSize > Integer.MAX_VALUE) throw new TransferTooBigException("Chunk too big");
+            if(chunkSize > Integer.MAX_VALUE) throw new HandlingException("Chunk size " + chunkSize + " too big", Failure.CHUNK_TOO_BIG);
 
             if(chunkSize == 0) {
 
                 this.readLine(lineBuffer);
-                writer.write(GenericUtils.NEW_LINE_BYTES);
+                writer.write(GenericUtils.getNewLineBytes());
 
                 break;
             }
@@ -134,11 +146,11 @@ public final class SocketReader {
     ///..
     public void resetAllowed() {
 
-        this.maxAllowedBytes = this.maximumTransferSize;
+        this.maxAllowedBytes = this.maxTransferSize;
     }
 
     ///.
-    private void fill() throws IOException {
+    private void fill() throws HandlingException, IOException {
 
         final int bytesRead = this.inputStream.read(this.buffer, 0, this.buffer.length);
         if(bytesRead == -1) throw new EOFException();
@@ -147,7 +159,7 @@ public final class SocketReader {
         this.maxAllowedBytes -= bytesRead;
         this.usableBytes += bytesRead;
 
-        if(this.maxAllowedBytes < 0) throw new TransferTooBigException("Maximum is " + this.maximumTransferSize + " bytes");
+        if(this.maxAllowedBytes < 0) throw new HandlingException("Transfer too big, max: " + this.maxTransferSize, Failure.TRANSFER_TOO_BIG);
     }
 
     ///..
@@ -163,16 +175,16 @@ public final class SocketReader {
     }
 
     ///..
-    private long parseChunkSize(final CharSequence charSequence) throws IOException {
+    private long parseChunkSize(final CharSequence charSequence) throws HandlingException {
 
         final int len = charSequence.length();
-        if(len == 0) throw new MalformedExchangeException("Illegal size chunk", GenericUtils.RESPONSE_FOR_MALFORMED);
+        if(len == 0) throw new HandlingException("Empty length chunk", Failure.MALFORMED_CHUNK_SIZE);
 
         final char firstChar = charSequence.charAt(0);
 
         if(!Character.isDigit(firstChar) && (firstChar < 65 || firstChar > 70) && (firstChar < 97 || firstChar > 102)) {
 
-            throw new MalformedExchangeException("Illegal size", GenericUtils.RESPONSE_FOR_MALFORMED);
+            throw new HandlingException("Malformed length chunk", Failure.MALFORMED_CHUNK_SIZE);
         }
 
         int i = 0;
@@ -191,7 +203,7 @@ public final class SocketReader {
         }
 
         if(inRange && i == len) return -result;
-        throw new MalformedExchangeException("Could not parse as hex '" + charSequence + "'", GenericUtils.RESPONSE_FOR_MALFORMED);
+        throw new HandlingException("Malformed length chunk", Failure.MALFORMED_CHUNK_SIZE);
     }
 
     ///

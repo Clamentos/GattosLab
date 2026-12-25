@@ -2,22 +2,22 @@ package io.github.clamentos.gattoslab.scheduling;
 
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
+import io.github.clamentos.gattoslab.datastructures.MutableLong;
+import io.github.clamentos.gattoslab.datastructures.OneTimeCloseable;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.scheduling.components.SimpleCron;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
-import java.io.Closeable;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 ///
-public final class BatchScheduler implements Closeable {
+public final class BatchScheduler extends OneTimeCloseable {
 
     ///
     private final Logger logger;
@@ -28,7 +28,6 @@ public final class BatchScheduler implements Closeable {
     private final Map<Long, Thread> workers;
 
     ///..
-    private final AtomicBoolean isClosed;
     private final Thread scheduler;
 
     ///
@@ -40,7 +39,6 @@ public final class BatchScheduler implements Closeable {
         this.jobs = new ArrayList<>();
         this.workers = new ConcurrentHashMap<>();
 
-        this.isClosed = new AtomicBoolean();
         this.scheduler = GenericUtils.spawnVirtualThread("gattos-lab-batch-scheduler-task", this::triggerJobsTask);
     }
 
@@ -56,51 +54,36 @@ public final class BatchScheduler implements Closeable {
         return period;
     }
 
-    ///..
+    ///.
     @Override
-    public void close() {
+    protected void doClose() {
 
-        if(this.isClosed.compareAndSet(false, true)) {
+        this.logger.info("Begin shutdown...");
 
-            this.logger.info("Begin shutdown...");
-            final Duration timeout = ApplicationProperties.SCHEDULER_SHUTDOWN_TIMEOUT.multipliedBy(Math.max(this.workers.size(), 1));
+        final Duration max = ApplicationProperties.MAX_SCHEDULER_SHUTDOWN_TIMEOUT;
+        Duration timeout = ApplicationProperties.SCHEDULER_SHUTDOWN_TIMEOUT.multipliedBy(Math.max(this.workers.size(), 1));
 
-            try {
+        try {
 
-                if(!this.scheduler.join(timeout)) {
+            if(!this.scheduler.join(timeout.compareTo(max) > 0 ? max : timeout)) {
 
-                    this.logger.warning("Timed-out while joining");
-                }
+                this.logger.warning("Timed-out while joining '" + this.scheduler.getName() + "'");
             }
 
-            catch(final InterruptedException _) {
-
-                this.logger.error("Interrupted wile joining, force quitting");
-                Thread.currentThread().interrupt();
-            }
-
-            this.logger.info("End shutdown");
+            this.joinJobs();
         }
+
+        catch(final InterruptedException _) {
+
+            this.logger.error("Interrupted wile joining '" + this.scheduler.getName() + "', force quitting");
+            Thread.currentThread().interrupt();
+        }
+
+        this.logger.info("End shutdown");
     }
 
     ///.
-    private final void triggerJobsTask() {
-
-        final long pollPeriodMillis = ApplicationProperties.SCHEDULER_POLL_PERIOD.toMillis();
-        final long[] idReference = {0};
-
-        while(!this.isClosed.get()) {
-
-            final long now = System.currentTimeMillis();
-            final int length = this.jobs.size();
-
-            for(int i = 0; i < length; i++) {
-
-                this.jobs.get(i).trigger(now, idReference, this.workers);
-            }
-
-            GenericUtils.silentSleep(pollPeriodMillis);
-        }
+    private void joinJobs() {
 
         this.logger.info("Exiting, joining " + this.workers.size() + " workers");
 
@@ -124,6 +107,26 @@ public final class BatchScheduler implements Closeable {
 
                 return;
             }
+        }
+    }
+
+    ///..
+    private void triggerJobsTask() {
+
+        final long pollPeriodMillis = ApplicationProperties.SCHEDULER_POLL_PERIOD.toMillis();
+        final MutableLong idReference = new MutableLong(0);
+
+        while(!super.isClosed()) {
+
+            final long now = System.currentTimeMillis();
+            final int length = this.jobs.size();
+
+            for(int i = 0; i < length; i++) {
+
+                this.jobs.get(i).trigger(now, idReference, this.workers);
+            }
+
+            GenericUtils.silentSleep(pollPeriodMillis);
         }
     }
 

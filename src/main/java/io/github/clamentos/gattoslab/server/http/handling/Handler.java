@@ -6,7 +6,7 @@ import io.github.clamentos.gattoslab.configuration.components.HttpProxy;
 import io.github.clamentos.gattoslab.datastructures.MutableString;
 import io.github.clamentos.gattoslab.datastructures.Pair;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
-import io.github.clamentos.gattoslab.exceptions.MalformedExchangeException;
+import io.github.clamentos.gattoslab.exceptions.HandlingException;
 import io.github.clamentos.gattoslab.observability.ObservabilityService;
 import io.github.clamentos.gattoslab.security.SessionService;
 import io.github.clamentos.gattoslab.security.components.SecurityFailure;
@@ -26,13 +26,11 @@ import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
 import java.io.EOFException;
-import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.text.ParseException;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -46,12 +44,7 @@ public final class Handler extends Responder {
     private final ConnectionsTracker connectionsTracker;
 
     ///
-    public Handler(
-
-        final ObservabilityService observabilityService,
-        final SessionService sessionService,
-        final ConnectionsTracker connectionsTracker
-    ) {
+    public Handler(final ObservabilityService observabilityService, final SessionService sessionService, final ConnectionsTracker connectionsTracker) {
 
         super(observabilityService);
 
@@ -66,7 +59,7 @@ public final class Handler extends Responder {
 
         if(proxy != null) {
 
-            this.handleProxy(exchange, proxy);
+            this.handleProxy(exchange);
             return;
         }
 
@@ -90,86 +83,24 @@ public final class Handler extends Responder {
         }
     }
 
-    ///
-    private void handleProxy(final HttpExchange exchange, final HttpProxy proxy) {
+    ///.
+    private void handleProxy(final HttpExchange exchange) {
 
         try {
 
-            ProxyConnection connection = exchange.getProxyConnection();
+            final ProxyConnection connection = this.aquireProxyConnection(exchange);
 
-            if(connection == null) {
-
-                connection = this.connectionsTracker.createProxyConnection(proxy);
-                exchange.setProxyConnection(connection);
-            }
-
-            final SocketReader proxyReader = connection.getReader();
-            final StreamWriter proxyWriter = connection.getWriter();
-            final Map<HttpHeader, String> requestHeaders = exchange.getRequestHeaders();
-
-            requestHeaders.put(HttpHeader.CONNECTION, "keep-alive");
-            proxyWriter.write((exchange.getMethod().name() + " " + exchange.getUri() + " HTTP/1.1\r\n"));
-
-            for(final Entry<HttpHeader, String> header : requestHeaders.entrySet()) {
-
-                proxyWriter.write(header.getKey().getResponseValue());
-                proxyWriter.write(header.getValue().getBytes(StandardCharsets.ISO_8859_1));
-                proxyWriter.write(GenericUtils.NEW_LINE_BYTES);
-            }
-
-            proxyWriter.write(GenericUtils.NEW_LINE_BYTES);
-            final String transferEncoding = requestHeaders.get(HttpHeader.TRANSFER_ENCODING);
-
-            if(transferEncoding != null && transferEncoding.contains("chunked")) {
-
-                exchange.getReader().transferToChunked(proxyWriter);
-            }
-
-            else {
-
-                final String requestBodyLength = requestHeaders.get(HttpHeader.CONTENT_LENGTH);
-                final int requestLength = requestBodyLength != null && !requestBodyLength.isEmpty() ? Integer.parseInt(requestBodyLength) : 0;
-
-                exchange.getReader().transferTo(proxyWriter, requestLength);
-            }
-
-            final MutableString lineBuffer = new MutableString(256);
-            proxyReader.readLine(lineBuffer);
-
-            final String responseLine = lineBuffer.toString();
-            final Map<HttpHeader, String> responseHeaders = new EnumMap<>(HttpHeader.class);
-
-            proxyReader.readLine(lineBuffer);
-
-            while(!lineBuffer.isEmpty()) {
-
-                final String[] headerSplits = GenericUtils.splitHeader(lineBuffer);
-                final HttpHeader header = HttpHeader.decode(headerSplits[0]);
-
-                if(header != null) responseHeaders.put(header, headerSplits[1]);
-                proxyReader.readLine(lineBuffer);
-            }
-
-            super.respondForProxy(exchange, responseLine, responseHeaders, proxyReader);
-
-            final String connectionStatus = responseHeaders.get(HttpHeader.CONNECTION);
-            if("close".equals(connectionStatus)) exchange.flagForClose();
+            this.sendRequestToTarget(exchange, connection.getWriter());
+            this.sendResponseToClient(exchange, connection.getReader());
         }
 
-        catch(final IOException exc) { // TODO: handle specific IOs
+        catch(final HandlingException | IOException exc) {
 
             exchange.flagForClose();
 
-            if(exc instanceof MalformedExchangeException) {
+            if(exc instanceof final HandlingException casted) {
 
-                super.respond(
-
-                    exchange,
-                    HttpStatus.UNPROCESSABLE,
-                    Map.of(),
-                    MimeType.TXT,
-                    exc.getMessage().getBytes(StandardCharsets.ISO_8859_1)
-                );
+                super.respond(exchange, HttpStatus.UNPROCESSABLE, Map.of(), MimeType.TXT, casted.getResponseBody());
             }
 
             else if(!(exc instanceof EOFException)) super.respond(exchange, HttpStatus.SERVICE_UNAVAILABLE);
@@ -178,12 +109,89 @@ public final class Handler extends Responder {
     }
 
     ///..
+    private ProxyConnection aquireProxyConnection(final HttpExchange exchange) throws IOException {
+
+        ProxyConnection connection = exchange.getProxyConnection();
+
+        if(connection == null) {
+
+            connection = this.connectionsTracker.createProxyConnection(exchange.getProxy());
+            exchange.setProxyConnection(connection);
+        }
+
+        return connection;
+    }
+
+    ///..
+    private void sendRequestToTarget(final HttpExchange exchange, final StreamWriter proxyWriter) throws HandlingException, IOException {
+
+        final Map<HttpHeader, String> requestHeaders = exchange.getRequestHeaders();
+        requestHeaders.put(HttpHeader.CONNECTION, "keep-alive");
+
+        proxyWriter.write(exchange.getMethod().getName());
+        proxyWriter.write(' ');
+        proxyWriter.write(exchange.getUri());
+        proxyWriter.write(" HTTP/1.1\r\n");
+
+        for(final Entry<HttpHeader, String> header : requestHeaders.entrySet()) {
+
+            proxyWriter.write(header.getKey().getResponseValue());
+            proxyWriter.write(header.getValue().getBytes(StandardCharsets.ISO_8859_1));
+            proxyWriter.write(GenericUtils.getNewLineBytes());
+        }
+
+        proxyWriter.write(GenericUtils.getNewLineBytes());
+        final String transferEncoding = requestHeaders.get(HttpHeader.TRANSFER_ENCODING);
+
+        if(transferEncoding != null && transferEncoding.contains("chunked")) {
+
+            exchange.getReader().transferToChunked(proxyWriter);
+        }
+
+        else {
+
+            final String requestBodyLength = requestHeaders.get(HttpHeader.CONTENT_LENGTH);
+            final int requestLength = requestBodyLength != null && !requestBodyLength.isEmpty() ? Integer.parseInt(requestBodyLength) : 0;
+
+            exchange.getReader().transferTo(proxyWriter, requestLength);
+        }
+    }
+
+    ///..
+    private void sendResponseToClient(final HttpExchange exchange, final SocketReader proxyReader) throws HandlingException, IOException {
+
+        final MutableString lineBuffer = new MutableString(256);
+
+        proxyReader.readLine(lineBuffer);
+
+        final String responseLine = lineBuffer.toString();
+        final Map<HttpHeader, String> responseHeaders = new EnumMap<>(HttpHeader.class);
+
+        proxyReader.readLine(lineBuffer);
+
+        while(!lineBuffer.isEmpty()) {
+
+            final String[] headerSplits = GenericUtils.splitHeader(lineBuffer);
+            final HttpHeader header = HttpHeader.decode(headerSplits[0]);
+
+            if(header != null) responseHeaders.put(header, headerSplits[1]);
+            proxyReader.readLine(lineBuffer);
+        }
+
+        super.respondForProxy(exchange, responseLine, responseHeaders, proxyReader);
+
+        final String connectionStatus = responseHeaders.get(HttpHeader.CONNECTION);
+        if("close".equals(connectionStatus)) exchange.flagForClose();
+    }
+
+    ///..
     private void handleWebsite(final HttpExchange exchange, final StaticResource resource) {
 
         if(this.rejectMethodNotAllowed(exchange, HttpMethod.GET)) return;
-
         final Path diskPath = resource.getDiskPath();
-        final Map<HttpHeader, String> headers = resource.isCacheable() ? ApplicationProperties.GZIP_CACHE_HEADERS : ApplicationProperties.GZIP_HEADER;
+
+        Map<HttpHeader, String> headers = resource.isCacheable() ? ApplicationProperties.GZIP_CACHE_HEADERS : ApplicationProperties.GZIP_HEADER;
+        if(resource.isAttachment()) headers = ApplicationProperties.GZIP_DOWNLOAD_HEADERS;
 
         if(diskPath != null) {
 
@@ -200,11 +208,6 @@ public final class Handler extends Responder {
                         }
                     }
                 );
-            }
-
-            catch(final FileNotFoundException exc) {
-
-                super.respond(exchange, HttpStatus.NOT_FOUND, MimeType.TXT, exc.toString().getBytes(StandardCharsets.ISO_8859_1));
             }
 
             catch(final IOException exc) {
@@ -263,35 +266,34 @@ public final class Handler extends Responder {
             switch(api) {
 
                 case GET_LOGS: super.respond(exchange, HttpStatus.OK, MimeType.TXT, super.observabilityService.getLogs(exchange)); return;
-
-                case GET_REQUEST_METRICS:
-
-                    super.respond(exchange, HttpStatus.OK, MimeType.JSON, super.observabilityService.getRequestMetrics(exchange));
-
-                return;
-
-                case GET_SYSTEM_METRICS:
-
-                    super.respond(exchange, HttpStatus.OK, MimeType.JSON, super.observabilityService.getSystemMetrics(exchange));
-
-                return;
-
-                case GET_CRAWL_METRICS:
-
-                    super.respond(exchange, HttpStatus.OK, MimeType.TXT, super.observabilityService.getCrawlMetrics(exchange));
-
-                return;
+                case GET_REQUEST_METRICS: super.respond(exchange, HttpStatus.OK, MimeType.JSON, super.observabilityService.getRequestMetrics(exchange)); return;
+                case GET_SYSTEM_METRICS: super.respond(exchange, HttpStatus.OK, MimeType.JSON, super.observabilityService.getSystemMetrics(exchange)); return;
+                case GET_CRAWL_METRICS: super.respond(exchange, HttpStatus.OK, MimeType.TXT, super.observabilityService.getCrawlMetrics(exchange)); return;
 
                 default: return;
             }
         }
 
-        catch(final IOException | ParseException exc) {
+        catch(final IOException | HandlingException exc) {
 
             exchange.flagForClose();
 
-            final HttpStatus status = exc instanceof IOException ? HttpStatus.UNPROCESSABLE : HttpStatus.BAD_REQUEST;
-            super.respond(exchange, status, MimeType.TXT, exc.toString().getBytes(StandardCharsets.ISO_8859_1));
+            HttpStatus status;
+            byte[] responseBody;
+
+            if(exc instanceof final HandlingException casted) {
+
+                status = HttpStatus.BAD_REQUEST;
+                responseBody = casted.getResponseBody();
+            }
+
+            else {
+
+                status = HttpStatus.UNPROCESSABLE;
+                responseBody = exc.getMessage().getBytes(StandardCharsets.ISO_8859_1);
+            }
+
+            super.respond(exchange, status, MimeType.TXT, responseBody);
         }
     }
 

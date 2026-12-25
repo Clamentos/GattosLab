@@ -1,210 +1,303 @@
 #!/bin/bash
 
 ##
-#    directory                                                  permissions
-#
-#    /GattosLab                                                 drwxr-xr-x root root
-#        /run                                                   drwxr-xr-x gattoslab gattoslab-group
-#            gattoslab-x.y.z.jar                                -rw-r--r-- gattoslab gattoslab-group
-#            pid.txt                                            -rw-r--r-- gattoslab gattoslab-group
-#            keystore.p12                                       -r-------- gattoslab gattoslab-group
-#            /observability                                     drwxr-xr-x gattoslab gattoslab-group
-#               ...                                             drwxr-xr-x gattoslab gattoslab-group , -rw-r--r-- gattoslab gattoslab-group
-#            /site                                              dr-------- gattoslab gattoslab-group
-#               ...                                             dr-------- gattoslab gattoslab-group, -r-------- gattoslab gattoslab-group
-#
-#        /build                                                 drwxr-xr-x root root
-#            secrets.env                                        -rw------- root root
-#            deploy.sh                                          -rwx------ root root
-#            /repository                                        drwxr-xr-x root root
-#                [git repo...]                                  drwxr-xr-x root root , -rwxr-xr-x root root , -rw-r--r-- root root
+#    /etc/gattos-lab/                                configs                                            755 (drwx r-x r-x) root root
+#    ├── application-prod.properties                 [installed by the deploy script]                   644 (-rw- r-- r--) root root
+#    └── keystore.p12                                [installed by the certbot hook ]                   400 (-r-- --- ---) gattoslab gattoslab-group
+
+#                                     [entire structure is installed by the deploy script]
+#    /srv/gattos-lab/                                frontend resource files                            755 (drwx r-x r-x) root root
+#    ├── public/                                                                                        755 (drwx r-x r-x) root root
+#    |   └── ...                                                                                        444 (-r-- r-- r--) root root
+#    ├── mta-sts/                                                                                       755 (drwx r-x r-x) root root
+#    |   └── ...                                                                                        444 (-r-- r-- r--) root root
+#    ├── dashboard/                                                                                     755 (drwx r-x r-x) root root
+#    |   └── ...                                                                                        444 (-r-- r-- r--) root root
+#    └── ...                                                                                            {same pattern as the others}
+
+#                        [entire structure is automatically generated and handled by the application]
+#    /var/gattos-lab/                                observability data                                 755 (drwx r-x r-x) gattoslab gattoslab-group
+#    ├── logs/                                                                                          755 (drwx r-x r-x) gattoslab gattoslab-group
+#    |   └── ...                                                                                        644 (-rw- r-- r--) gattoslab gattoslab-group
+#    ├── requests/                                                                                      755 (drwx r-x r-x) gattoslab gattoslab-group
+#    |   └── ...                                                                                        644 (-rw- r-- r--) gattoslab gattoslab-group
+#    ├── system/                                                                                        755 (drwx r-x r-x) gattoslab gattoslab-group
+#    |   └── ...                                                                                        644 (-rw- r-- r--) gattoslab gattoslab-group
+#    └── blocklist/                                                                                     755 (drwx r-x r-x) gattoslab gattoslab-group
+#        ├── ipv4s.txt                                                                                  644 (-rw- r-- r--) gattoslab gattoslab-group
+#        └── ipv6s.txt                                                                                  644 (-rw- r-- r--) gattoslab gattoslab-group
+
+#    /opt/gattos-lab/                                build & run                                        755 (drwx r-x r-x) root root
+#    ├── last-deploy.txt                             [written by the deploy script  ]                   644 (-rw- r-- r--) root root
+#    ├── run/                                                                                           755 (drwx r-x r-x) root root
+#    |   └── gattoslab.x.y.z.jar                     [installed by the deploy script]                   644 (-rw- r-- r--) root root
+#    └── build/                                                                                         755 (drwx r-x r-x) root root
+#        ├── deploy.sh                               [managed manually (from repo)  ]                   755 (-rwx r-x r-x) root root
+#        ├── launch.sh                               [managed manually (from repo)  ]                   755 (-rwx r-x r-x) root root
+#        ├── seed.sh                                 [managed manually (from repo)  ]                   755 (-rwx r-x r-x) root root
+#        ├── secrets/                                [created by seed.sh            ]                   750 (drwx r-x ---) root root
+#        |   └── ...                                 [managed manually              ]                   640 (-rw- r-- ---) root root
+#        ├── staging/                                [scratch space, this script    ]                   755 (drwx r-x r-x) root root
+#        └── repository/                             raw git repo                                       {whatever git does...}
+#            └── ...
+
+#    /etc/systemd/system/gattos-lab.service          systemd service config                             644 (-rw- r-- r--) root root
 
 ##
-function await_process_termination () {
+GIT_URL="${GIT_URL:-https://github.com/Clamentos/GattosLab.git}"
+GIT_REF="${GIT_REF:-main}"
+SHUTDOWN_TIMEOUT_SECS="${SHUTDOWN_TIMEOUT_SECS:-30}"
+STARTUP_TIMEOUT_SECS="${STARTUP_TIMEOUT_SECS:-60}"
 
-    for i in {1..4}; do
-
-        if ! ps -p "$1" > /dev/null; then return 0; fi
-
-        echo "$2"
-        sleep 5s
-
-    done
-
-    return 1
-}
-
-function delete_if_present_and_log () {
-
-    if [ -e "$1" ]; then rm -f "$1" > /dev/null;
-    else echo "$2"; fi
-}
-
-function delete_if_present_directory_and_log () {
-
-    if [ -e "$1" ]; then rm -fr "$1" > /dev/null;
-    else echo "$2"; fi
-}
-
-MAIN_CLASS="io.github.clamentos.gattoslab.Application"
-SECRETS_FILE_NAME="secrets.env"
-PID_FILE_NAME="pid.txt"
-JAR_PREFIX="gattoslab"
-GIT_URL="https://github.com/Clamentos/GattosLab.git"
-BASE_DIR="/GattosLab"
-BUILD_DIR="$BASE_DIR"/build
-REPO_DIR="$BUILD_DIR"/repository
-SITE_BUILD_DIR="$REPO_DIR"/site
-RUN_DIR="$BASE_DIR"/run
-SITE_RUN_DIR="$RUN_DIR"/site
-SECRETS_FILE="$BUILD_DIR"/"$SECRETS_FILE_NAME"
 APP_USER="gattoslab"
 APP_USER_GROUP="gattoslab-group"
+BASE_DIR="/opt/gattos-lab"
+BUILD_DIR="$BASE_DIR/build"
+REPO_DIR="$BUILD_DIR/repository"
+STAGING_DIR="$BUILD_DIR/staging"
+SECRETS_DIR="$BUILD_DIR/secrets"
+RUN_DIR="$BASE_DIR/run"
+CONFIG_DIR="/etc/gattos-lab"
+SITE_DIR="/srv/gattos-lab"
+STATE_DIR="/var/gattos-lab"
+SERVICE_NAME="gattos-lab.service"
+SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME"
+PROFILE_NAME="application-prod.properties"
+JAR_PREFIX="gattoslab"
+JAR_OWNER="root:$APP_USER_GROUP"
+
 BOLD_PRINT="\e[1;37m"
 RED_PRINT="\e[1;31m"
 YELLOW_PRINT="\e[1;33m"
 GREEN_PRINT="\e[1;32m"
 RESET_COLORS="\e[0m"
 
-echo -e "$BOLD_PRINT\n=> PROJECT BUILD$RESET_COLORS"
-echo -e "--> Cloning the repository\n"
-rm -fr "$REPO_DIR"
-git clone "$GIT_URL" "$REPO_DIR"
+##
+function log_section() { echo -e "\n$BOLD_PRINT=> $1$RESET_COLORS"; }
+function log_step() { echo -e "\n$YELLOW_PRINT--> $1$RESET_COLORS"; }
+function log_success() { echo -e "$GREEN_PRINT---> $1$RESET_COLORS"; }
+function log_warn() { echo -e "$YELLOW_PRINT---> WARNING: $1$RESET_COLORS"; }
+function fail() { echo -e "$RED_PRINT---> ERROR: $1$RESET_COLORS" >&2; exit 1; }
 
-echo -e "\n--> Building the project with mvn\n"
-CURRENT_DIR="$(pwd)"
-cd "$REPO_DIR"
-mvn clean package -DskipTests
-cd "$CURRENT_DIR"
+##..
+function preliminary_checks() {
 
-echo -e "$BOLD_PRINT\n=> PROJECT DEPLOY$RESET_COLORS"
-echo "--> Grabbing the generated JAR"
-NEW_JAR_FILE="$(find "$REPO_DIR"/target/ -name "$JAR_PREFIX*.jar")"
+    if [ "$(id -u)" -ne 0 ]; then fail "this script must run as root"; fi
 
-if [ -z "$NEW_JAR_FILE" ]; then
+    for command in git mvn java systemctl find sed grep xargs mapfile html-minifier-next; do
 
-    echo -e "$RED_PRINT--> JAR not found!$RESET_COLORS"
-    exit 1
-fi
+        command -v "$1" > /dev/null 2>&1 || fail "'$1' is required but was not found on the PATH" "$command";
+    done
+}
 
-NEW_JAR_NAME="$(basename "$NEW_JAR_FILE")"
+##..
+function require_path() {
 
-echo "--> Stopping the old application"
-OLD_PID=0
-PID_FILE="$RUN_DIR"/"$PID_FILE_NAME";
+    if [ ! -d "$1" ]; then fail "missing directory '$1', run the seed script on this machine first"; fi
+}
 
-if [ -e "$PID_FILE" ]; then
+##..
+function require_service() {
 
-    OLD_PID="$(cat "$PID_FILE")"
+    if [ ! -f "$SERVICE_FILE" ]; then fail "missing service file '$SERVICE_FILE', install it before deploying"; fi
+}
 
-    if [ -n "$OLD_PID" ]; then
+##..
+function fetch_repository() {
 
-        if ps -p "$OLD_PID" > /dev/null; then
+    log_step "Cloning '$GIT_REF' from $GIT_URL ..."
 
-            kill -15 "$OLD_PID"
+    rm -rf -- "$REPO_DIR"
+    mkdir -p -- "$(dirname "$REPO_DIR")"
+    git clone --depth 1 --branch "$GIT_REF" --single-branch "$GIT_URL" "$REPO_DIR"
 
-            if ! await_process_termination "$OLD_PID" "---> Waiting for process "$OLD_PID" to terminate gracefully..."; then
+    log_success "Cloning successfull"
+}
 
-                kill -9 "$OLD_PID"
+##..
+function build_application() {
 
-                if ! await_process_termination "$OLD_PID" "---> Waiting for process "$OLD_PID" to terminate..."; then
+    log_step "Building the application with maven ..."
 
-                    echo -e "$RED_PRINT---> Could not stop "$OLD_PID"!$RESET_COLORS"
-                    exit 1
-                fi
-            fi
+    local installedVersion="$(java --version)"
+    local buildVersion="$(mvn -f "$REPO_DIR" help:evaluate -Dexpression=maven.compiler.release -q -DforceStdout)"
 
-            echo "---> Process "$OLD_PID" stopped"
+    if [ "$installedVersion" -lt "$buildVersion" ]; then fail "installed java version ($installedVersion) is earlier than the build one ($buildVersion)"; fi
 
-        else
+    (
+        cd "$REPO_DIR"
+        PROFILE_PATH="./properties/$PROFILE_NAME" mvn -B -DskipTests clean package
 
-            echo "---> No previous process running"
+    ) || fail "the maven build failed"
+
+    NEW_JAR="$(find "$REPO_DIR/target" -maxdepth 1 -type f -name "${JAR_PREFIX}-*.jar")"
+    NEW_JAR_NAME="$(basename "$NEW_JAR")"
+
+    log_success "Build finished"
+}
+
+##..
+function stage_deployment() {
+
+    log_step "Staging the new tree in '$STAGING_DIR' ..."
+
+    rm -rf -- "$STAGING_DIR"
+    mkdir -p -- "$STAGING_DIR/etc" "$STAGING_DIR/srv" "$STAGING_DIR/run"
+
+    install -d -m 0755 -o root -g root "$STAGING_DIR/etc"
+    install -m 0644 -o root -g root "$REPO_DIR/properties/$PROFILE_NAME" "$STAGING_DIR/etc/$PROFILE_NAME"
+
+    local directory
+
+    for directory in "$(find $REPO_DIR/site/ -mindepth 1 -maxdepth 1 -type d -printf '%f\n')"; do
+
+        cp -a -- "$REPO_DIR/site/$directory" "$STAGING_DIR/srv/$directory"
+    done
+
+    find "$STAGING_DIR/srv" -type d -exec chmod 0755 {} +
+    find "$STAGING_DIR/srv" -type f -exec chmod 0444 {} +
+    chown -R root:root "$STAGING_DIR/srv"
+    install -m 0644 -o "$JAR_OWNER" "$NEW_JAR" "$STAGING_DIR/run/$NEW_JAR_NAME"
+
+    log_success "Staged etc/, srv/ and run/"
+}
+
+##..
+function stop_service() {
+
+    log_step "Stopping '$SERVICE_NAME' ..."
+
+    if ! systemctl is-active --quiet "$SERVICE_NAME"; then
+
+        log_warn "the service was not active"
+        return 0
+    fi
+
+    systemctl stop "$SERVICE_NAME"
+    local waited=0
+
+    while systemctl is-active --quiet "$SERVICE_NAME"; do
+
+        if [ "$waited" -ge "$SHUTDOWN_TIMEOUT_SECS" ]; then
+
+            fail "the service did not stop within ${SHUTDOWN_TIMEOUT_SECS}s"
+            return 1
         fi
+
+        sleep 1
+        waited=$((waited + 1))
+
+    done
+
+    log_success "Service stopped after ${waited}s"
+}
+
+##..
+function swap_staged_tree() {
+
+    log_step "Swapping the staged tree into place"
+
+    rm -rf -- "$SITE_DIR"
+    mv -- "$STAGING_DIR/srv" "$SITE_DIR"
+
+    rm -f -- "$RUN_DIR"/"$JAR_PREFIX"-*.jar
+    mv -- "$STAGING_DIR/run/$NEW_JAR_NAME" "$RUN_DIR/$NEW_JAR_NAME"
+
+    chown "$APP_USER:$APP_USER_GROUP" "$STATE_DIR" 2> /dev/null || true
+    chmod 0755 "$STATE_DIR" 2> /dev/null || true
+
+    log_success "Live tree replaced"
+}
+
+##..
+function apply_ownership_and_permissions() {
+
+    log_step "Applying ownership and permissions ..."
+
+    install -d -m 0755 -o root -g root "$CONFIG_DIR" "$BUILD_DIR" "$RUN_DIR"
+
+    chown root:root "$CONFIG_DIR" "$SITE_DIR" "$RUN_DIR" "$BUILD_DIR"
+    chmod 0755 "$CONFIG_DIR" "$SITE_DIR" "$RUN_DIR" "$BUILD_DIR"
+
+    chown root:root "$CONFIG_DIR/$PROFILE_NAME"
+    chmod 0644 "$CONFIG_DIR/$PROFILE_NAME"
+
+    chown -R root:root "$SITE_DIR"
+    find "$SITE_DIR" -type d -exec chmod 0755 {} +
+    find "$SITE_DIR" -type f -exec chmod 0444 {} +
+
+    if [ -f "$CONFIG_DIR/keystore.p12" ]; then
+
+        chown "$APP_USER:$APP_USER_GROUP" "$CONFIG_DIR/keystore.p12"
+        chmod 0400 "$CONFIG_DIR/keystore.p12"
+
+        log_success "Normalised '$CONFIG_DIR/keystore.p12'"
 
     else
 
-        echo -e "$YELLOW_PRINT---> "$PID_FILE_NAME" file was empty, continuing...$RESET_COLORS"
+        fail "'$CONFIG_DIR/keystore.p12' is not present yet, run the certbot hook"
     fi
 
-else
+    log_success "Ownership and permissions applied"
+}
 
-    echo -e "$YELLOW_PRINT---> "$PID_FILE_NAME" file does not exist, continuing...$RESET_COLORS"
-fi
+##..
+function start_service() {
 
-echo "--> Deleting the old files"
-OLD_JAR_FILE="$(find "$RUN_DIR"/ -name "$JAR_PREFIX*.jar")"
-delete_if_present_and_log "$OLD_JAR_FILE" "---> Old JAR was not present"
-delete_if_present_and_log "$PID_FILE" "---> Old "$PID_FILE_NAME" was not present"
-delete_if_present_directory_and_log "$SITE_RUN_DIR" "---> Old site was not present"
+    local waited=0
 
-echo "--> Copying "$NEW_JAR_NAME" into run directory"
-cp "$NEW_JAR_FILE" "$RUN_DIR"
-chown "$APP_USER":"$APP_USER_GROUP" "$RUN_DIR"/"$NEW_JAR_NAME"
-jar --update --file "$RUN_DIR"/"$NEW_JAR_NAME" --main-class "$MAIN_CLASS"
+    log_step "Starting '$SERVICE_NAME' ..."
+    systemctl start "$SERVICE_NAME" || true
 
-echo "--> Copying site into run directory"
-cp -R "$SITE_BUILD_DIR" "$RUN_DIR"
-chown -R "$APP_USER":"$APP_USER_GROUP" "$SITE_RUN_DIR"
-chmod -R 700 "$SITE_RUN_DIR"
+    while ! systemctl is-active --quiet "$SERVICE_NAME"; do
 
-echo "--> Copying $SECRETS_FILE into run directory"
-cp "$SECRETS_FILE" "$RUN_DIR"
-chown "$APP_USER":"$APP_USER_GROUP" "$RUN_DIR"/"$SECRETS_FILE_NAME"
-chmod 400 "$RUN_DIR"/"$SECRETS_FILE_NAME"
+        if [ "$waited" -ge "$STARTUP_TIMEOUT_SECS" ]; then
 
-echo "--> Starting the new application"
-cd "$RUN_DIR"
-setcap cap_net_bind_service=+ep "$(readlink -f /usr/bin/java)"
-
-runuser -u "$APP_USER" -- bash -c "
-
-    set -a
-    source "$RUN_DIR"/"$SECRETS_FILE_NAME"
-    exec java -XX:+UnlockExperimentalVMOptions -Xms128M -Xmx1024M -XX:+UseG1GC -XX:+UseStringDeduplication -XX:+OptimizeStringConcat -XX:+UseCompressedOops -XX:+UseCompactObjectHeaders -XX:+AlwaysPreTouch -XX:+ExitOnOutOfMemoryError -jar "$RUN_DIR"/"$NEW_JAR_NAME" PROD
-" &
-
-echo "--> Waiting for the app to start"
-
-NEW_PID=0
-PID_FILE_EXISTS=0
-
-for i in {1..4}; do
-
-    if [ -e "$PID_FILE" ]; then
-
-        PID_FILE_EXISTS=1
-        break
-    fi
-
-    sleep 2s
-
-done
-
-if [ "$PID_FILE_EXISTS" -eq 1 ]; then
-
-    for i in {1..4}; do
-
-        NEW_PID="$(cat "$PID_FILE")"
-
-        if [ -n "$NEW_PID" ]; then
-
-            if ps -p "$NEW_PID" > /dev/null; then
-
-                echo -e "$GREEN_PRINT=> Deploy complete with PID: "$NEW_PID"$RESET_COLORS"
-                rm "$RUN_DIR"/"$SECRETS_FILE_NAME"
-                exit 0
-            fi
+            fail "the service did not start within ${STARTUP_TIMEOUT_SECS}s"
         fi
 
-        sleep 2s
+        sleep 1
+        waited=$((waited + 1))
 
     done
-fi
 
-if [ "$PID_FILE_EXISTS" -eq 1 ]; then echo -e "$RED_PRINT---> Startup failed, missing new "$PID_FILE_NAME"$RESET_COLORS";
-else echo -e "$RED_PRINT---> Startup failed, check logs$RESET_COLORS"; fi
+    log_success "Service activated (pid '$(systemctl show -p MainPID --value "$SERVICE_NAME")') after ${waited}s"
+}
 
-rm "$RUN_DIR"/"$SECRETS_FILE_NAME"
-exit 1
+##..
+function cleanup() {
+
+    rm -rf -- "$STAGING_DIR"
+    rm -rf -- "$REPO_DIR"
+}
+
+##
+set -euo pipefail
+umask 022
+
+log_section "PROJECT CHECKS"
+
+require_path "$CONFIG_DIR"
+require_path "$SITE_DIR"
+require_path "$RUN_DIR"
+require_path "$SECRETS_DIR"
+require_path "$STATE_DIR"
+require_service
+
+log_section "PROJECT BUILD"
+
+fetch_repository
+build_application
+locate_jar
+
+log_section "PROJECT DEPLOY"
+
+stage_deployment
+swap_staged_tree
+apply_ownership_and_permissions
+start_service
+cleanup
+
+echo -e "\n$GREEN_PRINT=> Deploy complete ($APP_VERSION @ ${COMMIT_SHA:0:7})$RESET_COLORS"
 
 ##

@@ -19,11 +19,12 @@ public final class StaticResource implements Resource {
 
     ///
     private final MimeType mimeType;
-    private final boolean isCacheable;
     private final Path diskPath;
     private final String cspHeaderValue;
     private final byte[] compressedContent;
+    private final boolean isAttachment;
     private final boolean isAuthenticated;
+    private final boolean isCacheable;
 
     ///
 }

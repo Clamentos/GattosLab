@@ -1,6 +1,7 @@
 package io.github.clamentos.gattoslab.server.http.handling;
 
 ///
+import io.github.clamentos.gattoslab.exceptions.HandlingException;
 import io.github.clamentos.gattoslab.observability.ObservabilityService;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.server.components.SocketReader;
@@ -38,9 +39,9 @@ public abstract class Responder {
     }
 
     ///..
-    protected void respond(final HttpExchange exchange, final HttpStatus status, final Map<HttpHeader, String> headers) {
+    protected void respond(final HttpExchange exchange, final HttpStatus status, final Map<HttpHeader, String> headersOverride) {
 
-        this.respond(exchange, status, headers, null, (byte[])null);
+        this.respond(exchange, status, headersOverride, null, (byte[])null);
     }
 
     ///..
@@ -54,12 +55,12 @@ public abstract class Responder {
 
         final HttpExchange exchange,
         final HttpStatus status,
-        final Map<HttpHeader, String> headers,
+        final Map<HttpHeader, String> headersOverride,
         final MimeType mimeType,
         final byte[] body
     ) {
 
-        this.respond(exchange, status, headers, mimeType, null, (Object)body);
+        this.respond(exchange, status, headersOverride, mimeType, null, (Object)body);
     }
 
     ///..
@@ -67,13 +68,13 @@ public abstract class Responder {
 
         final HttpExchange exchange,
         final HttpStatus status,
-        final Map<HttpHeader, String> headers,
+        final Map<HttpHeader, String> headersOverride,
         final MimeType mimeType,
         final String cspPolicy,
         final byte[] body
     ) {
 
-        this.respond(exchange, status, headers, mimeType, cspPolicy, (Object)body);
+        this.respond(exchange, status, headersOverride, mimeType, cspPolicy, (Object)body);
     }
 
     ///..
@@ -87,12 +88,12 @@ public abstract class Responder {
 
         final HttpExchange exchange,
         final HttpStatus status,
-        final Map<HttpHeader, String> headers,
+        final Map<HttpHeader, String> headersOverride,
         final MimeType mimeType,
         final ChunkedResponseBodyCallback body
     ) {
 
-        this.respond(exchange, status, headers, mimeType, null, body);
+        this.respond(exchange, status, headersOverride, mimeType, null, body);
     }
 
     ///..
@@ -100,22 +101,19 @@ public abstract class Responder {
 
         final HttpExchange exchange,
         final CharSequence responseLine,
-        final Map<HttpHeader, String> headers,
+        final Map<HttpHeader, String> headersOverride,
         final SocketReader proxyReader
     ) {
 
         try {
 
-            exchange.respondForProxy(responseLine, headers, proxyReader);
+            exchange.respondForProxy(responseLine, headersOverride, proxyReader);
             this.observabilityService.requestEnded(exchange);
         }
 
-        catch(final IOException exc) {
+        catch(final HandlingException | IOException exc) {
 
-            if(GenericUtils.isExceptionNotable(exc)) this.logger.error("Could not respond", exc);
-
-            this.observabilityService.requestPartiallyEnded(exchange);
-            exchange.flagForClose();
+            this.handleException(exchange, exc);
         }
     }
 
@@ -124,7 +122,7 @@ public abstract class Responder {
 
         final HttpExchange exchange,
         final HttpStatus status,
-        final Map<HttpHeader, String> headers,
+        final Map<HttpHeader, String> headersOverride,
         final MimeType mimeType,
         final String cspPolicy,
         final Object body
@@ -132,17 +130,23 @@ public abstract class Responder {
 
         try {
 
-            exchange.respond(status, headers, mimeType, cspPolicy, body);
+            exchange.respond(status, headersOverride, mimeType, cspPolicy, body);
             this.observabilityService.requestEnded(exchange);
         }
 
         catch(final IOException exc) {
 
-            if(GenericUtils.isExceptionNotable(exc)) this.logger.error("Could not respond", exc);
-
-            this.observabilityService.requestPartiallyEnded(exchange);
-            exchange.flagForClose();
+            this.handleException(exchange, exc);
         }
+    }
+
+    ///..
+    private void handleException(final HttpExchange exchange, final Exception exc) {
+
+        if(GenericUtils.isExceptionNotable(exc)) this.logger.error("Could not respond", exc);
+
+        exchange.flagForClose();
+        this.observabilityService.requestPartiallyEnded(exchange);
     }
 
     ///

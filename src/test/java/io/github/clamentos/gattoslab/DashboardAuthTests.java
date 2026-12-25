@@ -201,7 +201,7 @@ class DashboardAuthTests extends ApplicationTests {
             .get(HOST + ":" + DASHBOARD_PORT)
             .entrySet()
             .stream()
-            .map(entry -> Arguments.of(entry.getKey(), entry.getValue()))
+            .map(entry -> Arguments.of(entry.getKey(), entry.getValue().isAuthenticated()))
         ;
     }
 

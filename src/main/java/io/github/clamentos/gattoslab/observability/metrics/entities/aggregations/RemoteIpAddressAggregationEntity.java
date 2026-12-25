@@ -12,11 +12,9 @@ import java.net.InetAddress;
 
 ///..
 import lombok.Getter;
-import lombok.Setter;
 
 ///
 @Getter
-@Setter
 
 ///
 public final class RemoteIpAddressAggregationEntity implements Streamable {
@@ -35,6 +33,13 @@ public final class RemoteIpAddressAggregationEntity implements Streamable {
     }
 
     ///
+    public void update(final long timestamp) {
+
+        this.lastSeen = Math.max(this.lastSeen, timestamp);
+        this.numberOfCalls++;
+    }
+
+    ///..
     @Override
     public void stream(final StreamWriter writer) throws IOException {
 

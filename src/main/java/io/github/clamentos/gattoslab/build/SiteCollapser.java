@@ -1,7 +1,9 @@
-package io.github.clamentos.gattoslab.utils;
+package io.github.clamentos.gattoslab.build;
 
 ///
+import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.datastructures.MutableString;
+import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
 import java.io.FileOutputStream;
@@ -16,12 +18,16 @@ import java.util.Base64;
 import java.util.Base64.Encoder;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map.Entry;
 import java.util.stream.Stream;
 
 ///..
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+
+///
+@SuppressWarnings("squid:S106")
 
 ///
 public class SiteCollapser {
@@ -33,21 +39,26 @@ public class SiteCollapser {
     ///
     public static void main() throws IOException, InterruptedException {
 
+        final ApplicationProperties applicationProperties = new ApplicationProperties(true);
+        minifyFrontend(applicationProperties);
+    }
+
+    ///.
+    private static void minifyFrontend(final ApplicationProperties applicationProperties) throws IOException, InterruptedException {
+
+        int exitCode = 0;
         simpleLog("SiteCollapser BEGIN");
 
-        int exitCode = collapse(Path.of("./src/main/html/site"), Path.of("./site/public"));
-        if(exitCode != 0) System.exit(1);
+        for(final Entry<Path, Path> mapping : applicationProperties.getBuildResourceMappings().entrySet()) {
 
-        exitCode = collapse(Path.of("./src/main/html/dashboard"), Path.of("./site/dashboard"));
-        if(exitCode != 0) System.exit(1);
-
-        exitCode = collapse(Path.of("./src/main/html/mta-sts"), Path.of("./site/mta-sts"));
-        if(exitCode != 0) System.exit(1);
+            exitCode = collapse(mapping.getKey(), mapping.getValue());
+            if(exitCode != 0) System.exit(1);
+        }
 
         simpleLog("SiteCollapser END");
     }
 
-    ///.
+    ///..
     private static int collapse(final Path source, final Path destination) throws IOException, InterruptedException {
 
         deleteDirectory(destination);

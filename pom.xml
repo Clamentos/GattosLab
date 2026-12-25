@@ -29,8 +29,8 @@
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
-            <scope>provided</scope>
             <version>1.18.48</version>
+            <scope>provided</scope>
         </dependency>
 
         <dependency>
@@ -69,8 +69,6 @@
 
     </dependencies>
 
-    <!-- mvn clean verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar -DskipTests -Dsonar.projectKey=gattoslab -Dsonar.projectName='gattos-lab' -Dsonar.host.url=http://127.0.0.1:9000 -Dsonar.token=... -->
-
     <build>
 
         <plugins>
@@ -93,7 +91,7 @@
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
-                <version>3.6.4</version>
+                <version>3.8.0</version>
                 <executions>
                     <execution>
                         <id>run-build-helper</id>
@@ -102,7 +100,7 @@
                             <goal>java</goal>
                         </goals>
                         <configuration>
-                            <mainClass>io.github.clamentos.gattoslab.utils.SiteCollapser</mainClass>
+                            <mainClass>io.github.clamentos.gattoslab.build.SiteCollapser</mainClass>
                         </configuration>
                     </execution>
                 </executions>
@@ -111,10 +109,10 @@
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
-                <version>0.8.15</version>
+                <version>0.8.16</version>
                 <configuration>
                     <excludes>
-                        <exclude>io/github/clamentos/gattoslab/utils/SiteCollapser.class</exclude>
+                        <exclude>io/github/clamentos/gattoslab/build/SiteCollapser.class</exclude>
                     </excludes>
                 </configuration>
                 <executions>
@@ -137,10 +135,10 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
-                <version>3.6.1</version>
+                <version>3.7.0</version>
                 <configuration>
                     <environmentVariables>
-                        <profilePath>properties/application-test.properties</profilePath>
+                        <PROFILE_PATH>./properties/application-test.properties</PROFILE_PATH>
                     </environmentVariables>
                     <argLine>@{argLine} -Djdk.httpclient.allowRestrictedHeaders=host</argLine>
                     <forkCount>1</forkCount>
@@ -154,3 +152,22 @@
     </build>
 
 </project>
+
+<!--
+
+    sonar scan:
+
+        PROFILE_PATH=./properties/application-test.properties mvn verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar -DskipTests -Dsonar.projectKey=gattoslab -Dsonar.projectName='gattos-lab' -Dsonar.host.url=http://127.0.0.1:9000 -Dsonar.token=...
+
+    test:
+
+        PROFILE_PATH=./properties/application-test.properties mvn test
+
+    coverage:
+
+        PROFILE_PATH=./properties/application-test.properties mvn verify
+
+    build (profile):
+
+        PROFILE_PATH=./properties/application-<profile>.properties mvn clean install -DskipTests
+-->

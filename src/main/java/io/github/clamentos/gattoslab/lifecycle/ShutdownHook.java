@@ -1,16 +1,18 @@
 package io.github.clamentos.gattoslab.lifecycle;
 
 ///
-import io.github.clamentos.gattoslab.observability.ObservabilityService;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.observability.logging.LoggerRoot;
 import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
+import io.github.clamentos.gattoslab.observability.metrics.RequestMetricsService;
+import io.github.clamentos.gattoslab.observability.metrics.SystemMetricsService;
 import io.github.clamentos.gattoslab.scheduling.BatchScheduler;
 import io.github.clamentos.gattoslab.server.ServerContainer;
 import io.github.clamentos.gattoslab.server.components.connection.ConnectionsTracker;
 
 ///..
 import java.io.Closeable;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -24,8 +26,8 @@ public class ShutdownHook implements Runnable {
     private final Logger logger;
 
     ///..
-    private final Map<Integer, List<Object>> closeables;
-    private final Map<Class<?>, Integer> priorities;
+    private final Map<Integer, List<Closeable>> closeables;
+    private final Map<Class<? extends Closeable>, Integer> priorities;
 
     ///
     public ShutdownHook() {
@@ -33,14 +35,15 @@ public class ShutdownHook implements Runnable {
         this.logger = new Logger();
 
         this.closeables = new TreeMap<>();
-        this.priorities = HashMap.newHashMap(6);
+        this.priorities = HashMap.newHashMap(7);
 
         this.priorities.put(BatchScheduler.class, 0);
         this.priorities.put(ServerContainer.class, 1);
-        this.priorities.put(ObservabilityService.class, 2);
-        this.priorities.put(ConnectionsTracker.class, 3);
-        this.priorities.put(SquashingLogger.class, 4);
-        this.priorities.put(LoggerRoot.class, 5);
+        this.priorities.put(SystemMetricsService.class, 2);
+        this.priorities.put(RequestMetricsService.class, 3);
+        this.priorities.put(ConnectionsTracker.class, 4);
+        this.priorities.put(SquashingLogger.class, 5);
+        this.priorities.put(LoggerRoot.class, 6);
     }
 
     ///
@@ -55,34 +58,32 @@ public class ShutdownHook implements Runnable {
 
         this.logger.info("Begin shutdown...");
 
-        for(final List<Object> closeableList : this.closeables.values()) {
+        for(final List<Closeable> closeableList : this.closeables.values()) {
 
             final int length = closeableList.size();
 
             for(int i = 0; i < length; i++) {
 
-                final Object closeable = closeableList.get(i);
+                final Closeable closeable = closeableList.get(i);
 
+                this.close(closeable);
                 if(closeable instanceof LoggerRoot) this.logger.info("End shutdown");
-                this.tryClose(closeable);
             }
         }
     }
 
     ///.
-    private void tryClose(final Object closeable) {
+    private void close(final Closeable closeable) {
 
         final String closeableClassName = closeable.getClass().getSimpleName();
 
         try {
 
-            if(closeable instanceof final Closeable casted) casted.close();
-            else ((AutoCloseable)closeable).close();
-
+            closeable.close();
             this.logger.info("Closed '" + closeableClassName + "'");
         }
 
-        catch(final Exception exc) {
+        catch(final IOException | RuntimeException exc) {
 
             this.logger.error("Could not close '" + closeableClassName + "'", exc);
         }

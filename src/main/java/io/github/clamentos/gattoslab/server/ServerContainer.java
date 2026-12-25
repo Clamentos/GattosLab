@@ -2,6 +2,7 @@ package io.github.clamentos.gattoslab.server;
 
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
+import io.github.clamentos.gattoslab.datastructures.OneTimeCloseable;
 import io.github.clamentos.gattoslab.observability.ObservabilityService;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
 import io.github.clamentos.gattoslab.scheduling.BatchScheduler;
@@ -12,7 +13,6 @@ import io.github.clamentos.gattoslab.server.http.handling.Handler;
 import io.github.clamentos.gattoslab.server.tunnel.TunnelServer;
 
 ///..
-import java.io.Closeable;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,16 +21,16 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.locks.ReentrantLock;
 
 ///..
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 
 ///
-public final class ServerContainer implements Closeable {
+public final class ServerContainer extends OneTimeCloseable {
 
     ///
     private final Logger logger;
@@ -46,9 +46,7 @@ public final class ServerContainer implements Closeable {
     private final AtomicReference<HttpServer> httpServerReference;
     private final AtomicReference<TunnelServer> tunnelServerReference;
     private final AtomicLong keystoreTimestamp;
-
-    ///..
-    private final ReentrantLock lock;
+    private final AtomicBoolean isRegenerating;
 
     ///
     public ServerContainer(
@@ -73,8 +71,7 @@ public final class ServerContainer implements Closeable {
         this.httpServerReference = new AtomicReference<>();
         this.tunnelServerReference = new AtomicReference<>();
         this.keystoreTimestamp = new AtomicLong();
-
-        this.lock = new ReentrantLock();
+        this.isRegenerating = new AtomicBoolean();
 
         try {
 
@@ -92,47 +89,47 @@ public final class ServerContainer implements Closeable {
 
     ///
     @Override
-    public void close() throws IOException {
+    protected void doClose() throws IOException {
 
         this.logger.info("Begin shutdown...");
-        this.lock.lock();
 
         this.httpServerReference.get().close();
         this.tunnelServerReference.get().close();
 
-        this.lock.unlock();
         this.logger.info("End shutdown");
     }
 
     ///.
     private void regenerateServerTask(final long now) {
 
-        this.lock.lock();
+        if(this.isRegenerating.compareAndSet(false, true)) {
 
-        try {
+            try {
 
-            final FileTime fileTime = Files.getLastModifiedTime(applicationProperties.getSslKeyStorePath());
-            final long fileTimeMillis = fileTime.toMillis();
+                final FileTime fileTime = Files.getLastModifiedTime(applicationProperties.getSslKeyStorePath());
+                final long fileTimeMillis = fileTime.toMillis();
 
-            if(fileTimeMillis > this.keystoreTimestamp.get()) {
+                if(fileTimeMillis > this.keystoreTimestamp.get()) {
 
-                this.logger.info("Begin server regeneration...");
+                    this.logger.info("Begin server regeneration...");
 
-                this.close();
-                this.connectionsTracker.reset();
-                this.instantiateServers();
-                this.keystoreTimestamp.set(fileTimeMillis);
+                    this.httpServerReference.get().close();
+                    this.tunnelServerReference.get().close();
+                    this.connectionsTracker.reset();
+                    this.instantiateServers();
+                    this.keystoreTimestamp.set(fileTimeMillis);
 
-                this.logger.info("End server regeneration");
+                    this.logger.info("End server regeneration");
+                }
             }
+
+            catch(final GeneralSecurityException | IOException | RuntimeException  exc) {
+
+                this.logger.error("Could not regenerate server", exc);
+            }
+
+            this.isRegenerating.set(false);
         }
-
-        catch(final GeneralSecurityException | IOException | RuntimeException  exc) {
-
-            this.logger.error("Could not regenerate server", exc);
-        }
-
-        lock.unlock();
     }
 
     ///..
@@ -146,20 +143,15 @@ public final class ServerContainer implements Closeable {
 
         this.httpServerReference.set(new HttpServer(
 
-            this.connectionsTracker,
             this.applicationProperties,
+            this.connectionsTracker,
             sslContext,
             this.observabilityService,
             this.filter,
             this.handler
         ));
 
-        this.tunnelServerReference.set(new TunnelServer(
-
-            this.connectionsTracker,
-            this.applicationProperties,
-            sslContext
-        ));
+        this.tunnelServerReference.set(new TunnelServer(this.applicationProperties, this.connectionsTracker, sslContext));
     }
 
     ///..

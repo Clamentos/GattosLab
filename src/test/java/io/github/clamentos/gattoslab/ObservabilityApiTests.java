@@ -42,8 +42,8 @@ class ObservabilityApiTests extends ApplicationTests {
 
     private static final Set<Path> OBSERVABILITY_MOCK_FILES = Set.of(
 
-        Path.of(applicationProperties.getLogsFilePathTemplate().getParent().toString(), "logs_2026-12-05T17.log"),
-        Path.of(applicationProperties.getLogsFilePathTemplate().getParent().toString(), "logs_2026-12-05T18.log")
+        Path.of(applicationProperties.getLogsFilePathTemplate().getParent().toString(), "logs_2026-12-23T20.log"),
+        Path.of(applicationProperties.getLogsFilePathTemplate().getParent().toString(), "logs_2026-12-23T22.log")
     );
 
     ///..
@@ -129,15 +129,15 @@ class ObservabilityApiTests extends ApplicationTests {
 
             Arguments.of(
 
-                "1796486400000|1796497200000|||||",
+                "1798052500000|1798060846300|||||",
                 LoggerRoot.getInstance().getApplicationProperties().getLogsFilePathTemplate().getParent(),
                 Api.GET_LOGS,
                 true
             ),
 
-            Arguments.of("1796486400000|1796497200000|10000", null, Api.GET_REQUEST_METRICS, false),
-            Arguments.of("1796486400000|1796497200000|||||", null, Api.GET_CRAWL_METRICS, false),
-            Arguments.of("1796540400000|1796558400000|10000", null, Api.GET_SYSTEM_METRICS, false),
+            Arguments.of("1798052500000|1798060846300|10000", null, Api.GET_REQUEST_METRICS, false),
+            Arguments.of("1798052500000|1798060846300|||||", null, Api.GET_CRAWL_METRICS, false),
+            Arguments.of("1798052500000|1798060846300|10000", null, Api.GET_SYSTEM_METRICS, false),
             Arguments.of(null, null, Api.GET_SESSIONS, false)
         );
     }
@@ -192,8 +192,8 @@ class ObservabilityApiTests extends ApplicationTests {
             }
         }
 
-        args.add(Arguments.of(Api.GET_REQUEST_METRICS, "1796486400000|1796497200000|100"));
-        args.add(Arguments.of(Api.GET_SYSTEM_METRICS, "1796486400000|1796497200000|100"));
+        args.add(Arguments.of(Api.GET_REQUEST_METRICS, "1798052500000|1798060846300|100"));
+        args.add(Arguments.of(Api.GET_SYSTEM_METRICS, "1798052500000|1798060846300|100"));
 
         return args.stream();
     }

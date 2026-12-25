@@ -2,14 +2,13 @@ package io.github.clamentos.gattoslab.observability;
 
 ///
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
-import io.github.clamentos.gattoslab.datastructures.Pair;
-import io.github.clamentos.gattoslab.datastructures.Siphon;
-import io.github.clamentos.gattoslab.exceptions.EntityTooBigException;
+import io.github.clamentos.gattoslab.exceptions.Failure;
+import io.github.clamentos.gattoslab.exceptions.HandlingException;
+import io.github.clamentos.gattoslab.observability.database.Cursor;
 import io.github.clamentos.gattoslab.observability.database.ObservabilityDatabase;
 import io.github.clamentos.gattoslab.observability.database.ObservabilityDirectory;
 import io.github.clamentos.gattoslab.observability.logging.Logger;
-import io.github.clamentos.gattoslab.observability.logging.LoggerRoot;
-import io.github.clamentos.gattoslab.observability.logging.SquashingLogger;
+import io.github.clamentos.gattoslab.observability.metrics.RequestMetricsService;
 import io.github.clamentos.gattoslab.observability.metrics.SystemMetricsService;
 import io.github.clamentos.gattoslab.observability.metrics.entities.RequestMetricsEntity;
 import io.github.clamentos.gattoslab.observability.metrics.entities.SystemMetricsEntity;
@@ -23,7 +22,6 @@ import io.github.clamentos.gattoslab.observability.metrics.entities.chart.LineCh
 import io.github.clamentos.gattoslab.observability.search.FilterFieldType;
 import io.github.clamentos.gattoslab.observability.search.SearchFilter;
 import io.github.clamentos.gattoslab.scheduling.BatchScheduler;
-import io.github.clamentos.gattoslab.server.components.connection.ConnectionsTracker;
 import io.github.clamentos.gattoslab.server.http.handling.components.ChunkedResponseBodyCallback;
 import io.github.clamentos.gattoslab.server.http.handling.components.HttpExchange;
 import io.github.clamentos.gattoslab.server.http.handling.components.HttpHeader;
@@ -31,14 +29,12 @@ import io.github.clamentos.gattoslab.server.http.handling.components.HttpStatus;
 import io.github.clamentos.gattoslab.utils.GenericUtils;
 
 ///..
-import java.io.Closeable;
 import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.text.ParseException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -46,34 +42,18 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Map.Entry;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Stream;
 
 ///
-public final class ObservabilityService implements Closeable {
+public final class ObservabilityService {
 
     ///
-    private static final int SLEEP_NANOS = 100_000;
-
-    ///.
     private final Logger logger;
-    private final SquashingLogger squashingLogger;
 
     ///..
-    private final ObservabilityDirectory<RequestMetricsEntity> requestMetricsDirectory;
-    private final ObservabilityDirectory<SystemMetricsEntity> systemMetricsDirectory;
-
-    private final Siphon<RequestMetricsEntity> primarySiphon;
-    private final Siphon<RequestMetricsEntity> secondarySiphon;
-    private final AtomicReference<Siphon<RequestMetricsEntity>> currentSiphonReference;
-
+    private final RequestMetricsService requestMetricsService;
     private final SystemMetricsService systemMetricsService;
     private final ObservabilityDatabase observabilityDatabase;
 
@@ -85,61 +65,20 @@ public final class ObservabilityService implements Closeable {
     public ObservabilityService(
 
         final ApplicationProperties applicationProperties,
-        final SquashingLogger squashingLogger,
-        final ConnectionsTracker httpConnectionsTracker,
-        final BatchScheduler batchScheduler
-
-    ) throws IOException {
+        final BatchScheduler batchScheduler,
+        final RequestMetricsService requestMetricsService,
+        final SystemMetricsService systemMetricsService,
+        final ObservabilityDatabase observabilityDatabase
+    ) {
 
         this.logger = new Logger();
-        this.squashingLogger = squashingLogger;
 
-        final Logger fileLogger = new Logger(ObservabilityDirectory.class.getSimpleName());
-
-        this.requestMetricsDirectory = new ObservabilityDirectory<>(fileLogger, applicationProperties.getRequestMetricsFilePathTemplate());
-        this.systemMetricsDirectory = new ObservabilityDirectory<>(fileLogger, applicationProperties.getSystemMetricsFilePathTemplate());
-
-        this.primarySiphon = new Siphon<>(
-
-            RequestMetricsEntity.class,
-            ApplicationProperties.REQUEST_METRICS_SIPHON_CAPACITY,
-            RequestMetricsEntity::new,
-            this::drainSiphonTask
-        );
-
-        this.secondarySiphon = new Siphon<>(
-
-            RequestMetricsEntity.class,
-            ApplicationProperties.REQUEST_METRICS_SIPHON_CAPACITY,
-            RequestMetricsEntity::new,
-            this::drainSiphonTask
-        );
-
-        this.currentSiphonReference = new AtomicReference<>(this.primarySiphon);
-
-        this.systemMetricsService = new SystemMetricsService(httpConnectionsTracker, batchScheduler.schedule(
-
-            this::pollSystemMetricsTask,
-            "gattos-lab-system-metrics-poll-task",
-            applicationProperties.getSystemMetricsPollCron()
-        ));
-
-        this.observabilityDatabase = new ObservabilityDatabase(
-
-            LoggerRoot.getInstance().getLogsDirectory(),
-            this.requestMetricsDirectory,
-            this.systemMetricsDirectory
-        );
+        this.requestMetricsService = requestMetricsService;
+        this.systemMetricsService = systemMetricsService;
+        this.observabilityDatabase = observabilityDatabase;
 
         this.ipv4BlocklistPath = applicationProperties.getIpv4BlocklistPath();
         this.ipv6BlocklistPath = applicationProperties.getIpv6BlocklistPath();
-
-        batchScheduler.schedule(
-
-            _ -> this.currentSiphonReference.get().drain(),
-            "gattos-lab-metrics-drain-task",
-            applicationProperties.getRequestMetricsDrainPoll()
-        );
 
         batchScheduler.schedule(
 
@@ -160,23 +99,19 @@ public final class ObservabilityService implements Closeable {
     ///..
     public void requestEnded(final HttpExchange exchange) {
 
-        this.requestEndedInternal(exchange, exchange.getResponseStatus());
+        this.requestMetricsService.requestEnded(exchange, exchange.getResponseStatus());
+        this.systemMetricsService.requestMetricCreated();
     }
 
     ///..
     public void requestPartiallyEnded(final HttpExchange exchange) {
 
-        this.requestEndedInternal(exchange, HttpStatus.TRUNCATED);
+        this.requestMetricsService.requestEnded(exchange, HttpStatus.TRUNCATED);
+        this.systemMetricsService.requestMetricCreated();
     }
 
     ///..
-    public ChunkedResponseBodyCallback getLogs(final HttpExchange exchange) throws IOException, ParseException {
-
-        /*
-            filter:
-                startTime|endTime|severity|threadPattern|loggerPattern|messagePattern|exceptionClassPattern
-                reqd     |reqd   |ok or ""|ok or ""     |ok or ""     |ok or ""      |ok or ""
-        */
+    public ChunkedResponseBodyCallback getLogs(final HttpExchange exchange) throws HandlingException, IOException {
 
         final SearchFilter filter = this.validateAndExtractFilter(
 
@@ -190,29 +125,32 @@ public final class ObservabilityService implements Closeable {
             FilterFieldType.STRING
         );
 
-        final Stream<String> logStream = this.observabilityDatabase.readLogs(filter);
-        final Iterator<String> logs = logStream.iterator();
+        final Cursor<List<String>> cursor = this.observabilityDatabase.readLogs(filter);
 
         return writer -> {
 
-            while(logs.hasNext()) {
+            List<String> logEntity;
 
-                writer.write(logs.next());
+            while((logEntity = cursor.getNext()) != null) {
+
+                final int length = logEntity.size() - 1;
+
+                for(int i = 0; i < length; i++) {
+
+                    writer.write(logEntity.get(i));
+                    writer.write(ApplicationProperties.FIELD_SEPARATOR);
+                }
+
+                writer.write(logEntity.getLast());
                 writer.write('\n');
             }
 
-            logStream.close();
+            cursor.close();
         };
     }
 
     ///..
-    public ChunkedResponseBodyCallback getRequestMetrics(final HttpExchange exchange) throws IOException, ParseException {
-
-        /*
-            filter:
-                startTime|endTime|bucketSize
-                reqd     |reqd   |reqd
-        */
+    public ChunkedResponseBodyCallback getRequestMetrics(final HttpExchange exchange) throws HandlingException, IOException {
 
         final SearchFilter filter = this.validateAndExtractFilter(
 
@@ -228,39 +166,42 @@ public final class ObservabilityService implements Closeable {
 
         filter.setStrings(List.of("", "", "", "", ""));
 
-        final Stream<RequestMetricsEntity> requestStream = this.observabilityDatabase.readRequests(filter);
-        final List<RequestMetricsEntity> requests = requestStream.toList();
-        final int length = requests.size();
+        final Cursor<RequestMetricsEntity> cursor = this.observabilityDatabase.readRequests(filter);
+        final List<RequestMetricsEntity> requests = cursor.getAll();
 
-        requestStream.close();
+        cursor.close();
 
         final Map<Long, Map<String, RequestMetricsAggregationEntity>> aggregationMap = new HashMap<>();
         final Set<String> allStatuses = new HashSet<>();
+        final int length = requests.size();
 
         for(int i = 0; i < length; i++) {
 
             final RequestMetricsEntity entity = requests.get(i);
-            final long bucket = (entity.getTimestamp() / bucketSize) * bucketSize;
+            final long timestamp = entity.getTimestamp();
             final String status = HttpStatus.decode(entity.getHttpStatus()).toString();
 
             final RequestMetricsAggregationEntity aggregation = aggregationMap
 
-                .computeIfAbsent(bucket, _ -> new HashMap<>())
+                .computeIfAbsent(timestamp - (timestamp % bucketSize), _ -> new HashMap<>())
                 .computeIfAbsent(status, _ -> new RequestMetricsAggregationEntity())
             ;
 
-            aggregation.setCount(aggregation.getCount() + 1);
-            aggregation.setLatencySum(aggregation.getLatencySum() + entity.getLatency());
+            aggregation.update(entity.getLatency());
             allStatuses.add(status);
         }
 
-        final long minNormalizedBucket = (startTimestamp / bucketSize) * bucketSize;
-        final long maxNormalizedBucket = (endTimestamp / bucketSize) * bucketSize;
+        final long minNormalizedBucket = startTimestamp - (startTimestamp % bucketSize);
+        final long maxNormalizedBucket = endTimestamp - (endTimestamp % bucketSize);
         final int timelineLength = (int)((maxNormalizedBucket - minNormalizedBucket) / bucketSize) + 1;
 
         if(timelineLength > ApplicationProperties.MAX_OBSERVABILITY_CHART_LENGTH) {
 
-            throw new EntityTooBigException("Chart too big, requested: " + timelineLength);
+            throw new HandlingException(
+
+                "Chart too big, requested: " + timelineLength + ", maximum is: " + ApplicationProperties.MAX_OBSERVABILITY_CHART_LENGTH,
+                Failure.CHART_TOO_BIG
+            );
         }
 
         final long[] timeline = new long[timelineLength];
@@ -275,6 +216,7 @@ public final class ObservabilityService implements Closeable {
         final int allStatusesSize = allStatuses.size();
         final LineChartEntry[] rpsDatasets = new LineChartEntry[allStatusesSize];
         final LineChartEntry[] latencyDatasets = new LineChartEntry[allStatusesSize];
+
         int idx = 0;
 
         for(final String status : allStatuses) {
@@ -320,13 +262,7 @@ public final class ObservabilityService implements Closeable {
     }
 
     ///..
-    public ChunkedResponseBodyCallback getSystemMetrics(final HttpExchange exchange) throws IOException, ParseException {
-
-        /*
-            filter:
-                startTime|endTime|bucketSize
-                reqd     |reqd   |reqd
-        */
+    public ChunkedResponseBodyCallback getSystemMetrics(final HttpExchange exchange) throws HandlingException, IOException {
 
         final SearchFilter filter = this.validateAndExtractFilter(
 
@@ -340,67 +276,40 @@ public final class ObservabilityService implements Closeable {
         final long endTimestamp = filter.getEndTime();
         final long bucketSize = filter.getBucketSize();
 
-        final Stream<SystemMetricsEntity> systemMetricStream = this.observabilityDatabase.readSystemMetrics(filter);
-        final List<SystemMetricsEntity> systemMetrics = systemMetricStream.toList();
+        final Cursor<SystemMetricsEntity> cursor = this.observabilityDatabase.readSystemMetrics(filter);
+        final List<SystemMetricsEntity> systemMetrics = cursor.getAll();
+
+        cursor.close();
+
+        final int dynamicPropertiesLength = SystemMetricsAggregationEntity.getDynamicProbeNames().length;
+        final List<Set<String>> maxDynamics = new ArrayList<>(dynamicPropertiesLength);
+        final Map<Long, SystemMetricsAggregationEntity> aggregationMap = new HashMap<>();
         final int length = systemMetrics.size();
 
-        systemMetricStream.close();
-        final Map<Long, SystemMetricsAggregationEntity> aggregationMap = new HashMap<>();
+        for(int i = 0; i < dynamicPropertiesLength; i++) {
+
+            maxDynamics.add(Set.of());
+        }
 
         for(int i = 0; i < length; i++) {
 
             final SystemMetricsEntity systemMetric = systemMetrics.get(i);
-            final long bucket = (systemMetric.getTimestamp() / bucketSize) * bucketSize;
+            final long timestamp = systemMetric.getTimestamp();
 
-            final SystemMetricsAggregationEntity aggregation = aggregationMap.computeIfAbsent(bucket, _ -> new SystemMetricsAggregationEntity());
-
-            aggregation.setSocketsOpened(new LinkedHashMap<>());
-            aggregation.setSocketsClosed(new LinkedHashMap<>());
-
-            aggregation.setPlatformThreads(aggregation.getPlatformThreads() + systemMetric.getPlatformThreads());
-            aggregation.setClassesLoaded(aggregation.getClassesLoaded() + systemMetric.getClassesLoaded());
-            aggregation.setSockets(aggregation.getSockets() + systemMetric.getSockets());
-            aggregation.setConnectedIps(aggregation.getConnectedIps() + systemMetric.getConnectedIps());
-            aggregation.setFileReads(aggregation.getFileReads() + systemMetric.getFileReads());
-            aggregation.setFileWrites(aggregation.getFileWrites() + systemMetric.getFileWrites());
-            aggregation.setSocketReads(aggregation.getSocketReads() + systemMetric.getSocketReads());
-            aggregation.setSocketWrites(aggregation.getSocketWrites() + systemMetric.getSocketWrites());
-            aggregation.setGcCounts(aggregation.getGcCounts() + systemMetric.getGcCounts());
-            aggregation.setGcPauseMilliseconds(aggregation.getGcPauseMilliseconds() + systemMetric.getGcPauseMilliseconds());
-            aggregation.setCpuLoadJvmUser(aggregation.getCpuLoadJvmUser() + systemMetric.getCpuLoadJvmUser());
-            aggregation.setCpuLoadJvmSystem(aggregation.getCpuLoadJvmSystem() + systemMetric.getCpuLoadJvmSystem());
-            aggregation.setCpuLoadMachineTotal(aggregation.getCpuLoadMachineTotal() + systemMetric.getCpuLoadMachineTotal());
-            aggregation.setSystemMemoryUsed(aggregation.getSystemMemoryUsed() + systemMetric.getSystemMemoryUsed());
-            aggregation.setMetaSpaceUsed(aggregation.getMetaSpaceUsed() + systemMetric.getMetaSpaceUsed());
-            aggregation.setHeapUsed(aggregation.getHeapUsed() + systemMetric.getHeapUsed());
-            aggregation.setStorageUsed(aggregation.getStorageUsed() + systemMetric.getStorageUsed());
-            aggregation.setRequestMetricsEquilibrium(aggregation.getRequestMetricsEquilibrium() + systemMetric.getRequestMetricsEquilibrium());
-
-            final Map<String, AtomicLong> socketsOpenedMap = aggregation.getSocketsOpened();
-            final Map<String, AtomicLong> socketsClosedMap = aggregation.getSocketsClosed();
-
-            for(final Pair<String, Long> socketsOpened : systemMetric.getSocketsOpened()) {
-
-                final AtomicLong value = socketsOpenedMap.computeIfAbsent(socketsOpened.getA(), _ -> new AtomicLong());
-                value.set(Math.max(value.get(), socketsOpened.getB()));
-            }
-
-            for(final Pair<String, Long> socketsClosed : systemMetric.getSocketsClosed()) {
-
-                final AtomicLong value = socketsClosedMap.computeIfAbsent(socketsClosed.getA(), _ -> new AtomicLong());
-                value.set(Math.max(value.get(), socketsClosed.getB()));
-            }
-
-            aggregation.setCount(aggregation.getCount() + 1);
+            aggregationMap.computeIfAbsent(timestamp - (timestamp % bucketSize), _ -> new SystemMetricsAggregationEntity()).update(systemMetric, maxDynamics);
         }
 
-        final long minNormalizedBucket = (startTimestamp / bucketSize) * bucketSize;
-        final long maxNormalizedBucket = (endTimestamp / bucketSize) * bucketSize;
+        final long minNormalizedBucket = startTimestamp - (startTimestamp % bucketSize);
+        final long maxNormalizedBucket = endTimestamp - (endTimestamp % bucketSize);
         final int timelineLength = (int)((maxNormalizedBucket - minNormalizedBucket) / bucketSize) + 1;
 
         if(timelineLength > ApplicationProperties.MAX_OBSERVABILITY_CHART_LENGTH) {
 
-            throw new EntityTooBigException("Chart too big, requested: " + timelineLength);
+            throw new HandlingException(
+
+                "Chart too big, requested: " + timelineLength + ", maximum is: " + ApplicationProperties.MAX_OBSERVABILITY_CHART_LENGTH,
+                Failure.CHART_TOO_BIG
+            );
         }
 
         final long[] timeline = new long[timelineLength];
@@ -413,6 +322,7 @@ public final class ObservabilityService implements Closeable {
         }
 
         final String[] probes = SystemMetricsAggregationEntity.getProbeNames();
+        final String[] dynamicProbes = SystemMetricsAggregationEntity.getDynamicProbeNames();
         final List<LineChartEntry> datasets = new ArrayList<>(probes.length << 1);
 
         for(final String probe : probes) {
@@ -420,79 +330,58 @@ public final class ObservabilityService implements Closeable {
             datasets.add(new LineChartEntry(probe, timelineLength));
         }
 
-        for(final Pair<String, Long> interfaceStats : systemMetrics.get(0).getSocketsOpened()) {
+        for(final String storageKeys : maxDynamics.get(0)) {
 
-            datasets.add(new LineChartEntry("Sockets opened (" + interfaceStats.getA() + ')' , timelineLength));
+            datasets.add(new LineChartEntry(dynamicProbes[0] + "(" + storageKeys + ')' , timelineLength));
         }
 
-        for(final Pair<String, Long> interfaceStats : systemMetrics.get(0).getSocketsClosed()) {
+        for(final String interfaceKeys : maxDynamics.get(1)) {
 
-            datasets.add(new LineChartEntry("Sockets closed (" + interfaceStats.getA() + ')' , timelineLength));
+            datasets.add(new LineChartEntry(dynamicProbes[1] + "(" + interfaceKeys + ')' , timelineLength));
         }
+
+        for(final String interfaceKeys : maxDynamics.get(2)) {
+
+            datasets.add(new LineChartEntry(dynamicProbes[2] + "(" + interfaceKeys + ')' , timelineLength));
+        }
+
+        final int storageUsedLength = maxDynamics.get(0).size();
+        final int interfaceStatsLength = maxDynamics.get(1).size() + maxDynamics.get(2).size() + 1;
 
         for(int i = 0; i < timelineLength; i++) {
 
             final SystemMetricsAggregationEntity aggregation = aggregationMap.get(timeline[i]);
-
-            if(aggregation != null) {
-
-                final long count = aggregation.getCount();
-
-                datasets.get(0).getData()[i] = Math.ceilDiv(aggregation.getPlatformThreads(), count);
-                datasets.get(1).getData()[i] = Math.ceilDiv(aggregation.getClassesLoaded(), count);
-                datasets.get(2).getData()[i] = Math.ceilDiv(aggregation.getConnectedIps(), count);
-                datasets.get(3).getData()[i] = aggregation.getFileReads();
-                datasets.get(4).getData()[i] = aggregation.getFileWrites();
-                datasets.get(5).getData()[i] = aggregation.getSocketReads();
-                datasets.get(6).getData()[i] = aggregation.getSocketWrites();
-                datasets.get(7).getData()[i] = aggregation.getGcCounts();
-                datasets.get(8).getData()[i] = aggregation.getGcPauseMilliseconds();
-                datasets.get(9).getData()[i] = Math.ceilDiv(aggregation.getCpuLoadJvmUser(), count);
-                datasets.get(10).getData()[i] = Math.ceilDiv(aggregation.getCpuLoadJvmSystem(), count);
-                datasets.get(11).getData()[i] = Math.ceilDiv(aggregation.getCpuLoadMachineTotal(), count);
-                datasets.get(12).getData()[i] = Math.ceilDiv(aggregation.getSystemMemoryUsed(), count);
-                datasets.get(13).getData()[i] = Math.ceilDiv(aggregation.getMetaSpaceUsed(), count);
-                datasets.get(14).getData()[i] = Math.ceilDiv(aggregation.getHeapUsed(), count);
-                datasets.get(15).getData()[i] = Math.ceilDiv(aggregation.getStorageUsed(), count);
-                datasets.get(16).getData()[i] = aggregation.getRequestMetricsEquilibrium();
-                datasets.get(17).getData()[i] = Math.ceilDiv(aggregation.getSockets(), count);
-
-                int j = 18;
-
-                for(final Entry<String, AtomicLong> socketsOpened : aggregation.getSocketsOpened().entrySet()) {
-
-                    datasets.get(j++).getData()[i] = Math.ceilDiv(socketsOpened.getValue().get(), count);
-                }
-
-                for(final Entry<String, AtomicLong> socketsClosed : aggregation.getSocketsClosed().entrySet()) {
-
-                    datasets.get(j++).getData()[i] = Math.ceilDiv(socketsClosed.getValue().get(), count);
-                }
-            }
+            if(aggregation != null) aggregation.updateDatasets(datasets, i, maxDynamics);
         }
 
         final String[] chartNames = SystemMetricsAggregationEntity.getChartKeys();
         final LineChartEntity[] charts = new LineChartEntity[chartNames.length];
+        final LineChartEntry[] storageChartEntries = new LineChartEntry[storageUsedLength];
+        final LineChartEntry[] socketsChartEntries = new LineChartEntry[interfaceStatsLength];
 
-        final int socketsChartEntriesSize = datasets.size() - 17;
-        final LineChartEntry[] socketsChartEntries = new LineChartEntry[socketsChartEntriesSize];
+        charts[0] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(0)}); // threads
+        charts[1] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(1)}); // classes
+        charts[2] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(2)}); // ips
+        charts[3] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(3), datasets.get(4), datasets.get(5), datasets.get(6)}); // IO
+        charts[4] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(7), datasets.get(8)}); // GC
+        charts[5] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(9), datasets.get(10), datasets.get(11)}); // CPU
+        charts[6] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(12), datasets.get(13), datasets.get(14)}); // memory
+        charts[7] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(15)}); // equilibrium
+        charts[8] = new LineChartEntity(timeline, storageChartEntries); // storage
+        charts[9] = new LineChartEntity(timeline, socketsChartEntries); // sockets
 
-        charts[0] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(0)});
-        charts[1] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(1)});
-        charts[2] = new LineChartEntity(timeline, socketsChartEntries);
-        charts[3] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(2)});
-        charts[4] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(3), datasets.get(4), datasets.get(5), datasets.get(6)});
-        charts[5] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(7), datasets.get(8)});
-        charts[6] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(9), datasets.get(10), datasets.get(11)});
-        charts[7] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(12), datasets.get(13), datasets.get(14)});
-        charts[8] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(15)});
-        charts[9] = new LineChartEntity(timeline, new LineChartEntry[]{datasets.get(16)});
+        final int offset = probes.length;
 
-        socketsChartEntries[0] = datasets.get(17);
+        for(int i = 0; i < storageUsedLength; i++) {
 
-        for(int i = 1; i < socketsChartEntriesSize; i++) {
+            storageChartEntries[i] = datasets.get(i + offset);
+        }
 
-            socketsChartEntries[i] = datasets.get(i + 17);
+        socketsChartEntries[0] = datasets.get(16);
+
+        for(int i = 1; i < interfaceStatsLength; i++) {
+
+            socketsChartEntries[i] = datasets.get(i + storageUsedLength + offset - 1);
         }
 
         return writer -> {
@@ -518,13 +407,7 @@ public final class ObservabilityService implements Closeable {
     }
 
     ///..
-    public ChunkedResponseBodyCallback getCrawlMetrics(final HttpExchange exchange) throws IOException, ParseException {
-
-        /*
-            filter:
-                startTime|endTime|isUnknown|userAgentPattern|uriPattern|domainPattern|remoteIpAddressPattern
-                reqd     |reqd   | ok or ""| ok or ""       | ok or "" | ok or ""    | ok or ""
-        */
+    public ChunkedResponseBodyCallback getCrawlMetrics(final HttpExchange exchange) throws HandlingException, IOException {
 
         final SearchFilter filter = this.validateAndExtractFilter(
 
@@ -538,15 +421,15 @@ public final class ObservabilityService implements Closeable {
             FilterFieldType.STRING
         );
 
-        final Stream<RequestMetricsEntity> requestStream = this.observabilityDatabase.readRequests(filter);
-        final List<RequestMetricsEntity> requests = requestStream.toList();
-        final int length = requests.size();
+        final Cursor<RequestMetricsEntity> cursor = this.observabilityDatabase.readRequests(filter);
+        final List<RequestMetricsEntity> requests = cursor.getAll();
 
-        requestStream.close();
+        cursor.close();
 
         final Map<String, CrawlAggregationEntity> crawlAggregation = new HashMap<>();
         final Map<String, UserAgentAggregationEntity> userAgentAggregation = new HashMap<>();
         final Map<InetAddress, RemoteIpAddressAggregationEntity> remoteIpAddressAggregation = new HashMap<>();
+        final int length = requests.size();
 
         for(int i = 0; i < length; i++) {
 
@@ -557,34 +440,18 @@ public final class ObservabilityService implements Closeable {
             final InetAddress remoteAddress = entity.getRemoteIpAddress();
             final long timestamp = entity.getTimestamp();
 
-            final CrawlAggregationEntity crawl = crawlAggregation.computeIfAbsent(uri, _ -> new CrawlAggregationEntity(entity.getDomain(), uri));
-
-            if(timestamp > crawl.getLastCalled()) crawl.setLastCalled(timestamp);
-            crawl.setNumberOfCalls(crawl.getNumberOfCalls() + 1);
-            crawl.getStatuses().add(entity.getHttpStatus());
-
-            final UserAgentAggregationEntity agent = userAgentAggregation.computeIfAbsent(userAgent, _ -> new UserAgentAggregationEntity(userAgent));
-
-            if(timestamp > agent.getLastSeen()) agent.setLastSeen(timestamp);
-            agent.setNumberOfCalls(agent.getNumberOfCalls() + 1);
-
-            final RemoteIpAddressAggregationEntity address = remoteIpAddressAggregation.computeIfAbsent(
-
-                remoteAddress,
-                _ -> new RemoteIpAddressAggregationEntity(remoteAddress)
-            );
-
-            if(timestamp > address.getLastSeen()) address.setLastSeen(timestamp);
-            address.setNumberOfCalls(address.getNumberOfCalls() + 1);
+            crawlAggregation.computeIfAbsent(uri, _ -> new CrawlAggregationEntity(entity.getDomain(), uri)).update(timestamp, entity.getHttpStatus());
+            userAgentAggregation.computeIfAbsent(userAgent, _ -> new UserAgentAggregationEntity(userAgent)).update(timestamp);
+            remoteIpAddressAggregation.computeIfAbsent(remoteAddress, _ -> new RemoteIpAddressAggregationEntity(remoteAddress)).update(timestamp);
         }
 
         final List<CrawlAggregationEntity> sortedCrawls = new ArrayList<>(crawlAggregation.values());
         final List<UserAgentAggregationEntity> sortedUserAgents = new ArrayList<>(userAgentAggregation.values());
         final List<RemoteIpAddressAggregationEntity> sortedRemoteIpAddresses = new ArrayList<>(remoteIpAddressAggregation.values());
 
-        sortedCrawls.sort((a, b) -> b.getNumberOfCalls() - a.getNumberOfCalls());
-        sortedUserAgents.sort((a, b) -> b.getNumberOfCalls() - a.getNumberOfCalls());
-        sortedRemoteIpAddresses.sort((a, b) -> b.getNumberOfCalls() - a.getNumberOfCalls());
+        sortedCrawls.sort((a, b) -> Integer.compare(b.getNumberOfCalls() , a.getNumberOfCalls()));
+        sortedUserAgents.sort((a, b) -> Integer.compare(b.getNumberOfCalls() , a.getNumberOfCalls()));
+        sortedRemoteIpAddresses.sort((a, b) -> Integer.compare(b.getNumberOfCalls() , a.getNumberOfCalls()));
 
         return writer -> {
 
@@ -616,70 +483,19 @@ public final class ObservabilityService implements Closeable {
         };
     }
 
-    ///..
-    @Override
-    public void close() {
-
-        this.logger.info("Begin shutdown...");
-
-        this.currentSiphonReference.get().drain();
-        this.systemMetricsService.close();
-
-        this.logger.info("End shutdown");
-    }
-
     ///.
-    private void requestEndedInternal(final HttpExchange exchange, final HttpStatus status) {
+    private SearchFilter validateAndExtractFilter(final HttpExchange exchange, final FilterFieldType... filterFieldTypes) throws HandlingException {
 
-        if(exchange.isTracked()) return;
-
-        if(exchange.getResponseStatus() != HttpStatus.TOO_MANY_REQUESTS) {
-
-            int attempts = ApplicationProperties.MAX_OBSERVABILITY_POLL_ATTEMPTS;
-
-            while(attempts > 0 && !(this.currentSiphonReference.get().update(entity -> this.updateRequestMetrics(entity, exchange, status)))) {
-
-                GenericUtils.silentSleepNanos(SLEEP_NANOS);
-                attempts--;
-            }
-
-            if(attempts == 0) this.squashingLogger.warning(GenericUtils.composeMessageForSquash("requestEndedInternal time out"));
-        }
-
-        this.systemMetricsService.requestMetricCreated();
-        exchange.setTracked(true);
-    }
-
-    ///..
-    private void updateRequestMetrics(final RequestMetricsEntity requestMetricsEntity, final HttpExchange exchange, final HttpStatus status) {
-
-        final long startTime = exchange.getStartTime();
-
-        requestMetricsEntity.setTimestamp(startTime);
-        requestMetricsEntity.setLatency((int)(exchange.getEndTime() - startTime));
-        requestMetricsEntity.setDomain(exchange.getDomain());
-        requestMetricsEntity.setUri(exchange.getUri());
-        requestMetricsEntity.setUserAgent(exchange.getRequestHeaders().get(HttpHeader.USER_AGENT));
-        requestMetricsEntity.setUnknown(exchange.getResource() == null);
-        requestMetricsEntity.setHttpStatus((short)status.getCode());
-        requestMetricsEntity.setUriBad(exchange.isUriBad());
-        requestMetricsEntity.setRemoteIpAddress(exchange.getClientRemoteAddress());
-    }
-
-    ///..
-    private SearchFilter validateAndExtractFilter(final HttpExchange exchange, final FilterFieldType... filterFieldTypes) throws ParseException {
-
-        final List<String> splits = GenericUtils.fastSplit(
-
-            exchange.getRequestHeaders().get(HttpHeader.FILTER),
-            ApplicationProperties.FIELD_SEPARATOR
-        );
-
+        final List<String> splits = GenericUtils.fastSplit(exchange.getRequestHeaders().get(HttpHeader.FILTER), ApplicationProperties.FIELD_SEPARATOR);
         final int length = splits.size();
         final SearchFilter searchFilter = new SearchFilter();
 
-        if(splits.isEmpty()) throw new ParseException("Header 'Filter' must be provided", -1);
-        if(length != filterFieldTypes.length) throw new ParseException("'Filter' must have " + filterFieldTypes.length + " components", -1);
+        if(splits.isEmpty()) throw new HandlingException("Filter header cannot be empty", Failure.MALFORMED_OR_MISSING_FILTER_HEADER);
+
+        if(length != filterFieldTypes.length) {
+
+            throw new HandlingException("Filter must have " + filterFieldTypes.length + " components", Failure.MALFORMED_OR_MISSING_FILTER_HEADER);
+        }
 
         try {
 
@@ -696,7 +512,7 @@ public final class ObservabilityService implements Closeable {
 
                         final long bucketSize = Long.parseLong(splits.get(i));
 
-                        if(bucketSize <= 0) throw new ParseException("Filter field 'bucketSize' must be > 0", -1);
+                        if(bucketSize <= 0) throw new HandlingException("Bucket size must be > 0", Failure.MALFORMED_OR_MISSING_FILTER_HEADER);
                         searchFilter.setBucketSize(bucketSize);
 
                     break;
@@ -704,65 +520,38 @@ public final class ObservabilityService implements Closeable {
             }
         }
 
-        catch(final NumberFormatException exc) {
+        catch(final NumberFormatException _) {
 
-            throw new ParseException("Wrapped " + exc.getMessage(), -1);
+            throw new HandlingException("Number parse failure", Failure.MALFORMED_OR_MISSING_FILTER_HEADER);
         }
 
-        if(searchFilter.getStartTime() > searchFilter.getEndTime()) throw new ParseException("'startTime' cannot be greater than 'endTime'", -1);
+        if(searchFilter.getStartTime() > searchFilter.getEndTime()) {
+
+            throw new HandlingException("Start time cannot be greater than end time", Failure.MALFORMED_OR_MISSING_FILTER_HEADER);
+        }
+
         return searchFilter;
     }
 
     ///..
-    private void drainSiphonTask(final List<RequestMetricsEntity> requestMetrics) {
+    private void write(final Path path, final Set<String> data) throws IOException {
 
-        if(!requestMetrics.isEmpty()) {
-
-            final Siphon<RequestMetricsEntity> previousSiphon;
-            if(this.currentSiphonReference.compareAndSet(this.primarySiphon, this.secondarySiphon)) previousSiphon = this.primarySiphon;
-
-            else {
-
-                this.currentSiphonReference.set(this.primarySiphon);
-                previousSiphon = this.secondarySiphon;
-            }
-
-            while(previousSiphon.isUpdating()) {
-
-                GenericUtils.silentSleepNanos(100_000);
-            }
-
-            try {
-
-                this.requestMetricsDirectory.write(requestMetrics, false);
-            }
-
-            catch(final IOException exc) {
-
-                this.logger.error("Could not write to request metrics file", exc);
-            }
-        }
+        Files.createDirectories(path.getParent());
+        Files.write(path, data, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
     }
 
     ///..
-    private void pollSystemMetricsTask(final long now) {
+    private int applyRetention(final ObservabilityDirectory<?> observabilityFile, final LocalDateTime boundaryDate) {
 
-        if(this.systemMetricsService != null) {
+        try {
 
-            final SystemMetricsEntity systemMetric = this.systemMetricsService.sample(now);
+            return observabilityFile.deleteAll(boundaryDate);
+        }
 
-            if(systemMetric != null) {
+        catch(final IOException exc) {
 
-                try {
-
-                    this.systemMetricsDirectory.write(List.of(systemMetric), false);
-                }
-
-                catch(final IOException exc) {
-
-                    this.logger.error("Could not write to system metrics file", exc);
-                }
-            }
+            this.logger.error("Could not delete old files from '" + observabilityFile.getDirectory() + "'", exc);
+            return 0;
         }
     }
 
@@ -778,9 +567,9 @@ public final class ObservabilityService implements Closeable {
             .truncatedTo(ChronoUnit.HOURS)
         ;
 
-        final int numLogFilesDeleted = this.applyRetention(LoggerRoot.getInstance().getLogsDirectory(), boundaryDate);
-        final int numRequestMetricFilesDeleted = this.applyRetention(requestMetricsDirectory, boundaryDate);
-        final int numSystemMetricFilesDeleted = this.applyRetention(systemMetricsDirectory, boundaryDate);
+        final int numLogFilesDeleted = this.applyRetention(this.observabilityDatabase.getLogsDirectory(), boundaryDate);
+        final int numRequestMetricFilesDeleted = this.applyRetention(this.observabilityDatabase.getRequestMetricsDirectory(), boundaryDate);
+        final int numSystemMetricFilesDeleted = this.applyRetention(this.observabilityDatabase.getSystemMetricsDirectory(), boundaryDate);
 
         if(numLogFilesDeleted > 0 || numRequestMetricFilesDeleted > 0 || numSystemMetricFilesDeleted > 0) {
 
@@ -806,11 +595,11 @@ public final class ObservabilityService implements Closeable {
 
         try {
 
-            final Stream<RequestMetricsEntity> requestStream = this.observabilityDatabase.readRequests(searchFilter);
-            final List<RequestMetricsEntity> requests = requestStream.toList();
+            final Cursor<RequestMetricsEntity> cursor = this.observabilityDatabase.readRequests(searchFilter);
+            final List<RequestMetricsEntity> requests = cursor.getAll();
             final int length = requests.size();
 
-            requestStream.close();
+            cursor.close();
 
             for(int i = 0; i < length; i++) {
 
@@ -836,27 +625,27 @@ public final class ObservabilityService implements Closeable {
         }
     }
 
-    ///..
-    private int applyRetention(final ObservabilityDirectory<?> observabilityFile, final LocalDateTime boundaryDate) {
-
-        try {
-
-            return observabilityFile.deleteAll(boundaryDate);
-        }
-
-        catch(final IOException exc) {
-
-            this.logger.error("Could not delete old files from '" + observabilityFile.getDirectory() + "'", exc);
-            return 0;
-        }
-    }
-
-    ///..
-    private void write(final Path path, final Set<String> data) throws IOException {
-
-        Files.createDirectories(path.getParent());
-        Files.write(path, data, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-    }
-
     ///
 }
+
+/*
+    get logs filter:
+
+        startTime|endTime|severity|threadPattern|loggerPattern|messagePattern|exceptionClassPattern
+        reqd     |reqd   |ok or ""|ok or ""     |ok or ""     |ok or ""      |ok or ""
+
+    get request metrics filter:
+
+        startTime|endTime|bucketSize
+        reqd     |reqd   |reqd
+
+    get system metrics filter:
+
+        startTime|endTime|bucketSize
+        reqd     |reqd   |reqd
+
+    get crawl metrics filter:
+
+        startTime|endTime|isUnknown|userAgentPattern|uriPattern|domainPattern|remoteIpAddressPattern
+        reqd     |reqd   | ok or ""| ok or ""       | ok or "" | ok or ""    | ok or ""
+*/

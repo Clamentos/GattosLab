@@ -4,6 +4,7 @@ package io.github.clamentos.gattoslab.server.http.handling.components;
 import io.github.clamentos.gattoslab.configuration.ApplicationProperties;
 import io.github.clamentos.gattoslab.configuration.components.HttpProxy;
 import io.github.clamentos.gattoslab.datastructures.StreamWriter;
+import io.github.clamentos.gattoslab.exceptions.HandlingException;
 import io.github.clamentos.gattoslab.server.components.SocketReader;
 import io.github.clamentos.gattoslab.server.components.connection.ProxyConnection;
 import io.github.clamentos.gattoslab.server.http.handling.components.resources.Resource;
@@ -114,7 +115,7 @@ public final class HttpExchange {
     public void respond(
 
         final HttpStatus status,
-        final Map<HttpHeader, String> headers,
+        final Map<HttpHeader, String> headersOverride,
         final MimeType mimeType,
         final String cspPolicy,
         final Object body
@@ -137,7 +138,7 @@ public final class HttpExchange {
             this.responseHeaders.putAll(ApplicationProperties.KEEP_ALIVE_HEADERS);
         }
 
-        this.responseHeaders.putAll(headers);
+        this.responseHeaders.putAll(headersOverride);
 
         if(body != null) {
 
@@ -158,7 +159,7 @@ public final class HttpExchange {
         }
 
         this.endTime = System.currentTimeMillis();
-        this.responseHeaders.put(HttpHeader.DATE, this.formatEndTime());
+        this.responseHeaders.put(HttpHeader.DATE, this.formatMillisToRfcDate(this.endTime));
         this.responseStatus = status;
         this.isResponseStarted = true;
 
@@ -168,10 +169,10 @@ public final class HttpExchange {
 
             this.writer.write(header.getKey().getResponseValue());
             this.writer.write(header.getValue());
-            this.writer.write(GenericUtils.NEW_LINE_BYTES);
+            this.writer.write(GenericUtils.getNewLineBytes());
         }
 
-        this.writer.write(GenericUtils.NEW_LINE_BYTES);
+        this.writer.write(GenericUtils.getNewLineBytes());
 
         if(body != null) {
 
@@ -197,11 +198,9 @@ public final class HttpExchange {
 
     ///..
     public void respondForProxy(final CharSequence responseLine, final Map<HttpHeader, String> proxyResponseHeaders, final SocketReader proxyReader)
-    throws IOException {
+    throws HandlingException, IOException {
 
-        this.endTime = System.currentTimeMillis();
         this.responseStatus = HttpStatus.extractFromResponseLine(responseLine);
-        this.isResponseStarted = true;
 
         if(this.doForceClose) {
 
@@ -214,8 +213,13 @@ public final class HttpExchange {
             proxyResponseHeaders.putAll(ApplicationProperties.KEEP_ALIVE_HEADERS);
         }
 
+        this.isResponseStarted = true;
+        this.endTime = System.currentTimeMillis();
+
+        proxyResponseHeaders.put(HttpHeader.DATE, this.formatMillisToRfcDate(this.endTime));
+
         this.writer.write(responseLine);
-        this.writer.write(GenericUtils.NEW_LINE_BYTES);
+        this.writer.write(GenericUtils.getNewLineBytes());
 
         for(final Entry<HttpHeader, String> proxyResponseHeader : proxyResponseHeaders.entrySet()) {
 
@@ -226,10 +230,10 @@ public final class HttpExchange {
 
             this.writer.write(proxyResponseHeaderKey.getResponseValue());
             this.writer.write(proxyResponseHeaderValue);
-            this.writer.write(GenericUtils.NEW_LINE_BYTES);
+            this.writer.write(GenericUtils.getNewLineBytes());
         }
 
-        this.writer.write(GenericUtils.NEW_LINE_BYTES);
+        this.writer.write(GenericUtils.getNewLineBytes());
         final String transferEncoding = proxyResponseHeaders.get(HttpHeader.TRANSFER_ENCODING);
 
         if(transferEncoding != null && transferEncoding.contains("chunked")) {
@@ -255,11 +259,11 @@ public final class HttpExchange {
     }
 
     ///.
-    private String formatEndTime() {
+    private String formatMillisToRfcDate(final long millis) {
 
         return DateTimeFormatter.RFC_1123_DATE_TIME.format(OffsetDateTime.ofInstant(
 
-            Instant.ofEpochMilli(this.endTime),
+            Instant.ofEpochMilli(millis),
             GenericUtils.DEFAULT_ZONE_ID
         ));
     }

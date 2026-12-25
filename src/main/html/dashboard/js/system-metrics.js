@@ -51,15 +51,16 @@ function fetchAndRenderSystemMetrics(startTimestamp, endTimestamp, resolution) {
 
             response.json().then(json => {
 
-                renderLineChart(activeCharts, "chart1", "Threads", json.threads);
-                renderLineChart(activeCharts, "chart2", "Classes loaded", json.classes);
-                renderLineChart(activeCharts, "chart3", "IO resources", json.ioResources);
-                renderLineChart(activeCharts, "chart4", "IO utilization", json.ioUtilization);
-                renderLineChart(activeCharts, "chart5", "Garbage collector", json.garbageCollector);
-                renderLineChart(activeCharts, "chart6", "CPU utilization (%)", json.cpuUtilization);
-                renderLineChart(activeCharts, "chart7", "Memory utilization (Bytes)", json.memoryUtilization);
+                renderLineChart(activeCharts, "chart0", "Threads", json.threads);
+                renderLineChart(activeCharts, "chart1", "Classes loaded", json.classes);
+                renderLineChart(activeCharts, "chart2", "Connected IPs", json.connectedIps);
+                renderLineChart(activeCharts, "chart3", "IO utilization", json.ioUtilization);
+                renderLineChart(activeCharts, "chart4", "Garbage collector", json.garbageCollector);
+                renderLineChart(activeCharts, "chart5", "CPU utilization (%)", json.cpuUtilization);
+                renderLineChart(activeCharts, "chart6", "Memory utilization (Bytes)", json.memoryUtilization);
+                renderLineChart(activeCharts, "chart7", "Request metrics equilibrium", json.requestMetricsEquilibrium);
                 renderLineChart(activeCharts, "chart8", "Storage utilization (Bytes)", json.storageUtilization);
-                renderLineChart(activeCharts, "chart9", "Request metrics equilibrium", json.requestMetricsEquilibrium);
+                renderLineChart(activeCharts, "chart9", "Sockets", json.sockets);
             });
         }
 
