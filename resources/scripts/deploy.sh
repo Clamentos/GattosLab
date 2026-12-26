@@ -299,6 +299,7 @@ build_application
 log_section "PROJECT DEPLOY"
 
 stage_deployment
+stop_service
 swap_staged_tree
 apply_ownership_and_permissions
 start_service
