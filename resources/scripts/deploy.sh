@@ -72,11 +72,11 @@ GREEN_PRINT="\e[1;32m"
 RESET_COLORS="\e[0m"
 
 ##
-function log_section() { echo -e "\n$BOLD_PRINT=> $1$RESET_COLORS"; }
-function log_step() { echo -e "\n$YELLOW_PRINT--> $1$RESET_COLORS"; }
-function log_success() { echo -e "\n$GREEN_PRINT---> $1$RESET_COLORS"; }
-function log_warn() { echo -e "\n$YELLOW_PRINT---> WARNING: $1$RESET_COLORS"; }
-function fail() { echo -e "\n$RED_PRINT---> ERROR: $1$RESET_COLORS" >&2; exit 1; }
+function log_section() { echo -e "$BOLD_PRINT=> $1$RESET_COLORS"; }
+function log_step() { echo -e "$YELLOW_PRINT--> $1$RESET_COLORS"; }
+function log_success() { echo -e "$GREEN_PRINT---> $1$RESET_COLORS"; }
+function log_warn() { echo -e "$YELLOW_PRINT---> WARNING: $1$RESET_COLORS"; }
+function fail() { echo -e "$RED_PRINT---> ERROR: $1$RESET_COLORS" >&2; exit 1; }
 
 ##..
 function preliminary_checks() {
@@ -118,7 +118,7 @@ function build_application() {
 
     log_step "Building the application with maven ..."
 
-    local installedVersion="$(java --version)"
+    local installedVersion="$(java --version 2>&1 | grep -oP '(?<=version ")[0-9]+|(?<=openjdk )[0-9]+' | head -n 1)"
     local buildVersion="$(mvn -f "$REPO_DIR" help:evaluate -Dexpression=maven.compiler.release -q -DforceStdout)"
 
     if [ "$installedVersion" -lt "$buildVersion" ]; then fail "installed java version ($installedVersion) is earlier than the build one ($buildVersion)"; fi
