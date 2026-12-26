@@ -125,7 +125,7 @@ function build_application() {
 
     (
         cd "$REPO_DIR"
-        PROFILE_PATH="./properties/$PROFILE_NAME" mvn -B -DskipTests clean install
+        mvn -B -DskipTests clean package
 
     ) || fail "the maven build failed"
 

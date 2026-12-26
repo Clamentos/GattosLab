@@ -168,19 +168,15 @@
 
 <!--
 
+    test: mvn test
+    coverage: mvn verify
+
     sonar scan:
 
         PROFILE_PATH=./properties/application-test.properties mvn verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar -DskipTests -Dsonar.projectKey=gattoslab -Dsonar.projectName='gattos-lab' -Dsonar.host.url=http://127.0.0.1:9000 -Dsonar.token=...
 
-    test:
-
-        PROFILE_PATH=./properties/application-test.properties mvn test
-
-    coverage:
-
-        PROFILE_PATH=./properties/application-test.properties mvn verify
-
     build (profile):
 
-        PROFILE_PATH=./properties/application-<profile>.properties mvn clean install -DskipTests
+        mvn clean install -DskipTests
+        mvn clean package -DskipTests
 -->

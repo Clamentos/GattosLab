@@ -155,6 +155,14 @@ public final class ApplicationProperties {
         HttpHeader.VARY, "Origin"
     );
 
+    ///..
+    public static final Map<String, String> BUILD_RESOURCES_MAPPINGS = Map.of(
+
+        "./src/main/html/site", "./site/public",
+        "./src/main/html/dashboard", "./site/dashboard",
+        "./src/main/html/mta-sts", "./site/mta-sts"
+    );
+
     ///.
     private final Path sslKeyStorePath;
     private final String sslKeyStorePassword;
@@ -202,11 +210,8 @@ public final class ApplicationProperties {
     private final String serverRegenerationCron;
     private final String blocklistGenerationCron;
 
-    ///..
-    private final Map<Path, Path> buildResourceMappings;
-
     ///
-    public ApplicationProperties(final boolean isBuilding) throws IOException, IllegalArgumentException {
+    public ApplicationProperties() throws IOException, IllegalArgumentException {
 
         final Properties properties = new Properties();
 
@@ -261,22 +266,6 @@ public final class ApplicationProperties {
         this.observabilityRetentionCron = this.resolveProperty(properties, "observabilityRetentionCron", String.class, false);
         this.serverRegenerationCron = this.resolveProperty(properties, "serverRegenerationCron", String.class, false);
         this.blocklistGenerationCron = this.resolveProperty(properties, "blocklistGenerationCron", String.class, false);
-
-        if(isBuilding) {
-
-            this.buildResourceMappings = new HashMap<>();
-
-            for(final String mapping : this.parseSet(this.resolveProperty(properties, "buildResourceMappings", String.class, false))) {
-
-                final List<String> keyValue = GenericUtils.fastSplit(mapping, FIELD_SEPARATOR);
-                this.buildResourceMappings.put(Path.of(keyValue.get(0)), Path.of(keyValue.get(1)));
-            }
-        }
-
-        else {
-
-            this.buildResourceMappings = null;
-        }
     }
 
     ///

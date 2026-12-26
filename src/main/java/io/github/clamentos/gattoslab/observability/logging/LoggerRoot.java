@@ -70,7 +70,7 @@ public final class LoggerRoot extends OneTimeCloseable {
     ///
     private LoggerRoot() throws IOException, IllegalArgumentException {
 
-        this.applicationProperties = new ApplicationProperties(false);
+        this.applicationProperties = new ApplicationProperties();
         this.logsDirectory = new ObservabilityDirectory<>(null, this.applicationProperties.getLogsFilePathTemplate());
 
         this.primarySiphon = new Siphon<>(LogEvent.class, ApplicationProperties.LOG_SIPHON_CAPACITY, LogEvent::new, this::drainSiphonTask);

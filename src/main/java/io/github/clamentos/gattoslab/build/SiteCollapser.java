@@ -39,19 +39,18 @@ public class SiteCollapser {
     ///
     public static void main() throws IOException, InterruptedException {
 
-        final ApplicationProperties applicationProperties = new ApplicationProperties(true);
-        minifyFrontend(applicationProperties);
+        minifyFrontend();
     }
 
     ///.
-    private static void minifyFrontend(final ApplicationProperties applicationProperties) throws IOException, InterruptedException {
+    private static void minifyFrontend() throws IOException, InterruptedException {
 
         int exitCode = 0;
         simpleLog("SiteCollapser BEGIN");
 
-        for(final Entry<Path, Path> mapping : applicationProperties.getBuildResourceMappings().entrySet()) {
+        for(final Entry<String, String> mapping : ApplicationProperties.BUILD_RESOURCES_MAPPINGS.entrySet()) {
 
-            exitCode = collapse(mapping.getKey(), mapping.getValue());
+            exitCode = collapse(Path.of(mapping.getKey()), Path.of(mapping.getValue()));
             if(exitCode != 0) System.exit(1);
         }
 
