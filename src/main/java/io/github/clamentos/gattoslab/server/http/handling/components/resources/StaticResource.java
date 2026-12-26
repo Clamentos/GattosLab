@@ -27,4 +27,11 @@ public final class StaticResource implements Resource {
     private final boolean isCacheable;
 
     ///
+    @Override
+    public String toString() {
+
+        return StaticResource.class.getSimpleName();
+    }
+
+    ///
 }

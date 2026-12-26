@@ -88,6 +88,9 @@ public final class ResourceMappings {
 
             this.knownPrivateDomains.put(privateApiDomain, placeholder);
         }
+
+        logger.info("Public site structure: " + this.publicResourcesMappings);
+        logger.info("Private site structure: " + this.privateResourcesMappings);
     }
 
     ///
