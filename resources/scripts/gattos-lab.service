@@ -15,9 +15,9 @@ NoNewPrivileges=true
 User=gattoslab
 Group=gattoslab-group
 
-LoadCredential=SSL_KEY_STORE_PASSWORD:/opt/gattos-lab/build/secrets/ssl-key-store-password.env
-LoadCredential=LOGIN_PASSWORD_HASH_HEX:/opt/gattos-lab/build/secrets/login-password-hash-hex.env
-LoadCredential=ILLEGAL_PATH_CONTAINS:/opt/gattos-lab/build/secrets/illegal-path-contains.env
+LoadCredential=SSL_KEY_STORE_PASSWORD:/opt/gattos-lab/build/secrets/ssl-key-store-password
+LoadCredential=LOGIN_PASSWORD_HASH_HEX:/opt/gattos-lab/build/secrets/login-password-hash-hex
+LoadCredential=ILLEGAL_PATH_CONTAINS:/opt/gattos-lab/build/secrets/illegal-path-contains
 
 Restart=on-failure
 RestartSec=10s

@@ -64,7 +64,6 @@ SERVICE_NAME="gattos-lab.service"
 SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME"
 PROFILE_NAME="application-prod.properties"
 JAR_PREFIX="gattoslab"
-JAR_OWNER="root:root"
 
 BOLD_PRINT="\e[1;37m"
 RED_PRINT="\e[1;31m"
@@ -75,9 +74,9 @@ RESET_COLORS="\e[0m"
 ##
 function log_section() { echo -e "\n$BOLD_PRINT=> $1$RESET_COLORS"; }
 function log_step() { echo -e "\n$YELLOW_PRINT--> $1$RESET_COLORS"; }
-function log_success() { echo -e "$GREEN_PRINT---> $1$RESET_COLORS"; }
-function log_warn() { echo -e "$YELLOW_PRINT---> WARNING: $1$RESET_COLORS"; }
-function fail() { echo -e "$RED_PRINT---> ERROR: $1$RESET_COLORS" >&2; exit 1; }
+function log_success() { echo -e "\n$GREEN_PRINT---> $1$RESET_COLORS"; }
+function log_warn() { echo -e "\n$YELLOW_PRINT---> WARNING: $1$RESET_COLORS"; }
+function fail() { echo -e "\n$RED_PRINT---> ERROR: $1$RESET_COLORS" >&2; exit 1; }
 
 ##..
 function preliminary_checks() {
@@ -126,7 +125,7 @@ function build_application() {
 
     (
         cd "$REPO_DIR"
-        PROFILE_PATH="./properties/$PROFILE_NAME" mvn -B -DskipTests clean package
+        PROFILE_PATH="./properties/$PROFILE_NAME" mvn -B -DskipTests clean install
 
     ) || fail "the maven build failed"
 
@@ -157,7 +156,7 @@ function stage_deployment() {
     find "$STAGING_DIR/srv" -type d -exec chmod 0755 {} +
     find "$STAGING_DIR/srv" -type f -exec chmod 0444 {} +
     chown -R root:root "$STAGING_DIR/srv"
-    install -m 0644 -o "$JAR_OWNER" "$NEW_JAR" "$STAGING_DIR/run/$NEW_JAR_NAME"
+    install -m 0644 -o "$APP_USER" -g "$APP_USER_GROUP" "$NEW_JAR" "$STAGING_DIR/run/$NEW_JAR_NAME"
 
     log_success "Staged etc/, srv/ and run/"
 }
@@ -200,11 +199,11 @@ function swap_staged_tree() {
     rm -rf -- "$SITE_DIR"
     mv -- "$STAGING_DIR/srv" "$SITE_DIR"
 
+    rm -f -- "$CONFIG_DIR/$PROFILE_NAME"
+    mv -- "$STAGING_DIR/etc/$PROFILE_NAME" "$CONFIG_DIR"
+
     rm -f -- "$RUN_DIR"/"$JAR_PREFIX"-*.jar
     mv -- "$STAGING_DIR/run/$NEW_JAR_NAME" "$RUN_DIR/$NEW_JAR_NAME"
-
-    chown "$APP_USER:$APP_USER_GROUP" "$STATE_DIR" 2> /dev/null || true
-    chmod 0755 "$STATE_DIR" 2> /dev/null || true
 
     log_success "Live tree replaced"
 }
@@ -225,6 +224,9 @@ function apply_ownership_and_permissions() {
     chown -R root:root "$SITE_DIR"
     find "$SITE_DIR" -type d -exec chmod 0755 {} +
     find "$SITE_DIR" -type f -exec chmod 0444 {} +
+
+    chown "$APP_USER:$APP_USER_GROUP" "$STATE_DIR" 2> /dev/null || true
+    chmod 0755 "$STATE_DIR" 2> /dev/null || true
 
     if [ -f "$CONFIG_DIR/keystore.p12" ]; then
 
@@ -275,6 +277,7 @@ function cleanup() {
 set -euo pipefail
 umask 022
 
+##..
 log_section "PROJECT CHECKS"
 
 require_path "$CONFIG_DIR"
@@ -284,11 +287,15 @@ require_path "$SECRETS_DIR"
 require_path "$STATE_DIR"
 require_service
 
+log_success "Checks ok"
+
+##..
 log_section "PROJECT BUILD"
 
 fetch_repository
 build_application
 
+##..
 log_section "PROJECT DEPLOY"
 
 stage_deployment
@@ -297,6 +304,6 @@ apply_ownership_and_permissions
 start_service
 cleanup
 
-echo -e "\n$GREEN_PRINT=> Deploy complete ($APP_VERSION @ ${COMMIT_SHA:0:7})$RESET_COLORS"
+log_success "Deploy complete"
 
 ##
