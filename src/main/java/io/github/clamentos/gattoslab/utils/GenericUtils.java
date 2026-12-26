@@ -215,11 +215,10 @@ public final class GenericUtils {
     }
 
     ///..
-    public static String[] splitHeader(final CharSequence rawHeader) throws HandlingException {
+    public static String[] splitHeader(final CharSequence rawHeader, final MutableString buffer) throws HandlingException {
 
         final String[] header = {null, ""};
         final int length = rawHeader.length();
-        final MutableString mutableString = new MutableString(length);
 
         boolean separatorFound = false;
         int i = 0;
@@ -230,12 +229,12 @@ public final class GenericUtils {
 
             if(currentChar != ':') {
 
-                mutableString.append(currentChar);
+                buffer.append(currentChar);
             }
 
             else {
 
-                header[0] = mutableString.toLowerCaseString();
+                header[0] = buffer.toLowerCaseString();
                 separatorFound = true;
             }
 
@@ -245,17 +244,19 @@ public final class GenericUtils {
         if(!separatorFound) throw new HandlingException("Malformed header: separator not found", Failure.BAD_HEADER_LINE);
         if(i == length) return header;
 
-        mutableString.clear();
+        buffer.clear();
 
         final char current = rawHeader.charAt(i);
         if(current == ' ' || current == '\t') i++;
 
         while(i < length) {
 
-            mutableString.append(rawHeader.charAt(i++));
+            buffer.append(rawHeader.charAt(i++));
         }
 
-        header[1] = mutableString.toString();
+        header[1] = buffer.toString();
+        buffer.clear();
+
         return header;
     }
 

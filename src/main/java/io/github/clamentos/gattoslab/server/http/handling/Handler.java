@@ -161,6 +161,7 @@ public final class Handler extends Responder {
     private void sendResponseToClient(final HttpExchange exchange, final SocketReader proxyReader) throws HandlingException, IOException {
 
         final MutableString lineBuffer = new MutableString(256);
+        final MutableString headerBuffer = new MutableString(80);
 
         proxyReader.readLine(lineBuffer);
 
@@ -171,7 +172,7 @@ public final class Handler extends Responder {
 
         while(!lineBuffer.isEmpty()) {
 
-            final String[] headerSplits = GenericUtils.splitHeader(lineBuffer);
+            final String[] headerSplits = GenericUtils.splitHeader(lineBuffer, headerBuffer);
             final HttpHeader header = HttpHeader.decode(headerSplits[0]);
 
             if(header != null) responseHeaders.put(header, headerSplits[1]);

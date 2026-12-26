@@ -206,11 +206,13 @@ public final class HttpServer extends Server {
         if(uri.isEmpty() || uri.charAt(0) != '/') throw new HandlingException("URI must start with /", Failure.BAD_FIRST_LINE);
 
         final Map<HttpHeader, String> headers = new EnumMap<>(HttpHeader.class);
+        final MutableString headerBuffer = new MutableString(80);
+
         reader.readLine(lineBuffer);
 
         while(!lineBuffer.isEmpty()) {
 
-            final String[] headerSplits = GenericUtils.splitHeader(lineBuffer);
+            final String[] headerSplits = GenericUtils.splitHeader(lineBuffer, headerBuffer);
             final HttpHeader header = HttpHeader.decode(headerSplits[0]);
 
             if(header != null) headers.put(header, headerSplits[1]);
