@@ -64,7 +64,7 @@ SERVICE_NAME="gattos-lab.service"
 SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME"
 PROFILE_NAME="application-prod.properties"
 JAR_PREFIX="gattoslab"
-JAR_OWNER="root:$APP_USER_GROUP"
+JAR_OWNER="root:root"
 
 BOLD_PRINT="\e[1;37m"
 RED_PRINT="\e[1;31m"
@@ -147,11 +147,11 @@ function stage_deployment() {
     install -d -m 0755 -o root -g root "$STAGING_DIR/etc"
     install -m 0644 -o root -g root "$REPO_DIR/properties/$PROFILE_NAME" "$STAGING_DIR/etc/$PROFILE_NAME"
 
-    local directory
+    local directory="$(find "$REPO_DIR/site/" -mindepth 1 -maxdepth 1 -type d -printf '%f\n')"
 
-    for directory in "$(find $REPO_DIR/site/ -mindepth 1 -maxdepth 1 -type d -printf '%f\n')"; do
+    for dir in $directory; do
 
-        cp -a -- "$REPO_DIR/site/$directory" "$STAGING_DIR/srv/$directory"
+        cp -a -- "$REPO_DIR/site/$dir" "$STAGING_DIR/srv/$dir"
     done
 
     find "$STAGING_DIR/srv" -type d -exec chmod 0755 {} +
@@ -288,7 +288,6 @@ log_section "PROJECT BUILD"
 
 fetch_repository
 build_application
-locate_jar
 
 log_section "PROJECT DEPLOY"
 

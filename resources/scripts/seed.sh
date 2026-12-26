@@ -17,8 +17,6 @@ RUN_DIR="$BASE_DIR/run"
 SECRETS_DIR="$BUILD_DIR/secrets"
 
 SERVICE_NAME="gattos-lab.service"
-SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME"
-PROFILE_NAME="application-prod.properties"
 NOLOGIN_SHELL="/usr/sbin/nologin"
 
 BOLD_PRINT="\e[1;37m"
@@ -145,14 +143,6 @@ function ensure_directory_tree() {
     ensure_directory "$CONFIG_DIR" 0755 root root
     ensure_directory "$SITE_DIR" 0755 root root
     ensure_directory "$STATE_DIR" 0755 "$APP_USER" "$APP_USER_GROUP"
-
-    local directory
-
-    for directory in logs requests system blocklist; do
-
-        ensure_directory "$STATE_DIR/$directory" 0755 "$APP_USER" "$APP_USER_GROUP"
-    done
-
     ensure_directory "$BASE_DIR" 0755 root root
     ensure_directory "$BUILD_DIR" 0755 root root
     ensure_directory "$RUN_DIR" 0755 root root
