@@ -62,7 +62,6 @@ public final class ResourceMappings {
             logger,
             cspHasher,
             publicResources,
-            applicationProperties.getResourcesSubpathIndex(),
             diskBasedResourcesPathPrefix,
             downloadBasedResourcesPathPrefix,
             false
@@ -73,7 +72,6 @@ public final class ResourceMappings {
             logger,
             cspHasher,
             privateResources,
-            applicationProperties.getResourcesSubpathIndex(),
             diskBasedResourcesPathPrefix,
             downloadBasedResourcesPathPrefix,
             true
@@ -132,7 +130,6 @@ public final class ResourceMappings {
         final Logger logger,
         final MessageDigest cspHasher,
         final Map<Path, Set<String>> resources,
-        final int resourcesSubpathIndex,
         final String diskBasedResourcesPathPrefix,
         final String downloadBasedResourcesPathPrefix,
         final boolean isPrivate
@@ -153,7 +150,6 @@ public final class ResourceMappings {
                 cspHasher,
                 resourceMapping.getKey(),
                 domains,
-                resourcesSubpathIndex,
                 diskBasedResourcesPathPrefix,
                 downloadBasedResourcesPathPrefix,
                 isPrivate
@@ -180,7 +176,6 @@ public final class ResourceMappings {
         final MessageDigest cspHasher,
         final Path siteResources,
         final Set<String> domains,
-        final int resourcesSubpathIndex,
         final String siteDiskBasedResourcesPathPrefix,
         final String downloadBasedResourcesPathPrefix,
         final boolean isPrivate
@@ -194,11 +189,15 @@ public final class ResourceMappings {
 
         for(final Path prefixedPath : sitePaths) {
 
-            final String path =
+            int idx = 2;
 
-                File.separatorChar +
-                prefixedPath.subpath(resourcesSubpathIndex, prefixedPath.getNameCount()).toString()
-            ;
+            for(final Path segment : prefixedPath) {
+
+                if(segment.toString().equals(ApplicationProperties.SITE_RESOURCES_ROOT)) break;
+                idx++;
+            }
+
+            final String path = File.separatorChar + prefixedPath.subpath(idx, prefixedPath.getNameCount()).toString();
 
             final MimeType mimeType = this.decodeMimeType(path, logger);
             final Path diskPath = path.contains(siteDiskBasedResourcesPathPrefix) ? prefixedPath : null;
