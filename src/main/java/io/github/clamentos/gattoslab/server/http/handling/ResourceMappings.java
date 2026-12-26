@@ -52,6 +52,7 @@ public final class ResourceMappings {
 
         final Logger logger = new Logger();
         final MessageDigest cspHasher = MessageDigest.getInstance("SHA-256");
+        final String resourcesSubpathHook = applicationProperties.getResourcesSubpathHook();
         final String diskBasedResourcesPathPrefix = applicationProperties.getDiskBasedResourcesPathPrefix();
         final String downloadBasedResourcesPathPrefix = applicationProperties.getDownloadBasedResourcesPathPrefix();
         final Map<Path, Set<String>> publicResources = applicationProperties.getPublicResources();
@@ -62,6 +63,7 @@ public final class ResourceMappings {
             logger,
             cspHasher,
             publicResources,
+            resourcesSubpathHook,
             diskBasedResourcesPathPrefix,
             downloadBasedResourcesPathPrefix,
             false
@@ -72,6 +74,7 @@ public final class ResourceMappings {
             logger,
             cspHasher,
             privateResources,
+            resourcesSubpathHook,
             diskBasedResourcesPathPrefix,
             downloadBasedResourcesPathPrefix,
             true
@@ -130,6 +133,7 @@ public final class ResourceMappings {
         final Logger logger,
         final MessageDigest cspHasher,
         final Map<Path, Set<String>> resources,
+        final String resourcesSubpathHook,
         final String diskBasedResourcesPathPrefix,
         final String downloadBasedResourcesPathPrefix,
         final boolean isPrivate
@@ -150,6 +154,7 @@ public final class ResourceMappings {
                 cspHasher,
                 resourceMapping.getKey(),
                 domains,
+                resourcesSubpathHook,
                 diskBasedResourcesPathPrefix,
                 downloadBasedResourcesPathPrefix,
                 isPrivate
@@ -176,6 +181,7 @@ public final class ResourceMappings {
         final MessageDigest cspHasher,
         final Path siteResources,
         final Set<String> domains,
+        final String resourcesSubpathHook,
         final String siteDiskBasedResourcesPathPrefix,
         final String downloadBasedResourcesPathPrefix,
         final boolean isPrivate
@@ -193,7 +199,7 @@ public final class ResourceMappings {
 
             for(final Path segment : prefixedPath) {
 
-                if(segment.toString().equals(ApplicationProperties.SITE_RESOURCES_ROOT)) break;
+                if(segment.toString().equals(resourcesSubpathHook)) break;
                 idx++;
             }
 

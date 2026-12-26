@@ -70,7 +70,6 @@ public final class ApplicationProperties {
     public static final String SESSION_COOKIE_NAME = "GattosLabSessionId=";
     public static final String HOMEPAGE_PATH = "/index.html";
     public static final String LOGIN_PATH = "/login.html";
-    public static final String SITE_RESOURCES_ROOT = "site";
 
     ///..
     public static final String UNKNOWN_LOGGER_PLACEHOLDER = "UNKNOWN_LOGGER";
@@ -159,9 +158,9 @@ public final class ApplicationProperties {
     ///..
     public static final Map<String, String> BUILD_RESOURCES_MAPPINGS = Map.of(
 
-        "./src/main/html/site", "./" + SITE_RESOURCES_ROOT + "/public",
-        "./src/main/html/dashboard", "./" + SITE_RESOURCES_ROOT + "/dashboard",
-        "./src/main/html/mta-sts", "./" + SITE_RESOURCES_ROOT + "/mta-sts"
+        "./src/main/html/site", "./site/public",
+        "./src/main/html/dashboard", "./site/dashboard",
+        "./src/main/html/mta-sts", "./site/mta-sts"
     );
 
     ///.
@@ -196,6 +195,7 @@ public final class ApplicationProperties {
     private final Path ipv6BlocklistPath;
 
     ///..
+    private final String resourcesSubpathHook;
     private final String diskBasedResourcesPathPrefix;
     private final String downloadBasedResourcesPathPrefix;
     private final Duration observabilityRetention;
@@ -248,6 +248,7 @@ public final class ApplicationProperties {
         this.ipv4BlocklistPath = Path.of(this.resolveProperty(properties, "ipv4BlocklistPath", String.class, false));
         this.ipv6BlocklistPath = Path.of(this.resolveProperty(properties, "ipv6BlocklistPath", String.class, false));
 
+        this.resourcesSubpathHook = this.resolveProperty(properties, "resourcesSubpathHook", String.class, false);
         this.diskBasedResourcesPathPrefix = this.resolveProperty(properties, "diskBasedResourcesPathPrefix", String.class, true);
         this.downloadBasedResourcesPathPrefix = this.resolveProperty(properties, "downloadBasedResourcesPathPrefix", String.class, true);
 
