@@ -224,6 +224,7 @@ public final class ResourceMappings {
 
         final StaticResource homepage = mappings.get(ApplicationProperties.HOMEPAGE_PATH);
 
+        System.out.println("DBG " + homepage);
         mappings.put("", homepage);
         mappings.put("/", homepage);
 
