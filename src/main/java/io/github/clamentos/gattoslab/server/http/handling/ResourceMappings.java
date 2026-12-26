@@ -224,9 +224,11 @@ public final class ResourceMappings {
 
         final StaticResource homepage = mappings.get(ApplicationProperties.HOMEPAGE_PATH);
 
-        System.out.println("DBG " + homepage);
-        mappings.put("", homepage);
-        mappings.put("/", homepage);
+        if(homepage != null) {
+
+            mappings.put("", homepage);
+            mappings.put("/", homepage);
+        }
 
         logger.info("Site " + siteResources + " size for domains: " + domains + ": " + GenericUtils.formatSize(compressedSiteSize));
         return mappings;
